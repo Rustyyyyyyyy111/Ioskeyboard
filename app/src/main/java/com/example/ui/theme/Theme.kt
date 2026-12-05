@@ -47,24 +47,6 @@ private val DarkColors = darkColorScheme(
     onError = Color.White
 )
 
-private val LiquidColors = lightColorScheme(
-    primary = LiquidAccent,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD7ECFF),
-    onPrimaryContainer = Color(0xFF003268),
-    secondary = Color(0xFF38BDF8),
-    onSecondary = Color.White,
-    background = LiquidBackground,
-    onBackground = LiquidOnBackground,
-    surface = LiquidSurface,
-    onSurface = LiquidOnBackground,
-    surfaceVariant = LiquidSurfaceVariant,
-    onSurfaceVariant = LiquidOnSurfaceVariant,
-    outline = LiquidOutline,
-    error = IosRed,
-    onError = Color.White
-)
-
 val AppShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
@@ -81,7 +63,6 @@ fun IosKeyboardTheme(
         ThemeMode.SYSTEM -> if (systemDark) DarkColors else LightColors
         ThemeMode.DARK -> DarkColors
         ThemeMode.LIGHT -> LightColors
-        ThemeMode.LIQUID -> if (systemDark) DarkColors else LiquidColors
     }
 
     MaterialTheme(

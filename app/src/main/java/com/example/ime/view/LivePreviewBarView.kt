@@ -131,43 +131,70 @@ class LivePreviewBarView(context: Context) : LinearLayout(context) {
         this.copiedRecently = copied
 
         if (orientationChanged) {
-            val row = getChildAt(0)
-            row?.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(if (landscape) 30 else 34))
-            val chipH = dp(if (landscape) 24 else 26)
+            val row = getChildAt(0) as? LinearLayout
+            row?.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(if (landscape) 28 else 34))
+            val chipH = dp(if (landscape) 22 else 26)
             listOf(clearButton, copyButton, hideButton).forEach { btn ->
                 (btn.layoutParams as? LayoutParams)?.let { lp ->
                     lp.height = chipH
                     btn.layoutParams = lp
                 }
+                btn.textSize = if (landscape) 11f else 11.5f
             }
+            applyResponsiveRowPadding(width)
         }
         render()
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (isLandscape && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val availW = MeasureSpec.getSize(widthMeasureSpec)
+            if (availW > 0) {
+                applyResponsiveRowPadding(availW)
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw && isLandscape) {
+            applyResponsiveRowPadding(w)
+        }
+    }
+
+    private fun applyResponsiveRowPadding(totalWidthPx: Int = width) {
+        val row = getChildAt(0) as? LinearLayout ?: return
+        if (!isLandscape) {
+            row.setPadding(dp(8), dp(4), dp(8), dp(4))
+            return
+        }
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val totalWidthDp = if (totalWidthPx > 0) totalWidthPx / density else 0f
+        val horizPx = if (totalWidthDp > 0f) {
+            val targetGridWDp = when {
+                totalWidthDp >= 900f -> minOf(totalWidthDp - 48f, 760f)
+                totalWidthDp >= 700f -> minOf(totalWidthDp - 32f, 680f)
+                else -> totalWidthDp - 20f
+            }.coerceAtLeast(240f)
+            ((totalWidthPx - dp(targetGridWDp)) / 2f).toInt().coerceAtLeast(dp(10))
+        } else {
+            dp(10)
+        }
+        if (row.paddingLeft != horizPx || row.paddingRight != horizPx) {
+            row.setPadding(horizPx, dp(2), horizPx, dp(2))
+        }
+    }
+
     private fun effectiveDark(): Boolean =
-        themeMode == ThemeMode.DARK || ((themeMode == ThemeMode.SYSTEM || themeMode == ThemeMode.LIQUID) && hostNightMode)
+        themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && hostNightMode)
 
     private fun render() {
         val dark = effectiveDark()
-        val liquid = themeMode == ThemeMode.LIQUID
 
-        val containerBg = when {
-            liquid -> "#00000000".toColorInt()
-            dark -> "#1C1C1E".toColorInt()
-            else -> "#D4D6DC".toColorInt()
-        }
-        val boxBg = when {
-            liquid && dark -> "#8C2C2F36".toColorInt()
-            liquid -> "#D9FFFFFF".toColorInt()
-            dark -> "#2C2C2E".toColorInt()
-            else -> "#FFFFFF".toColorInt()
-        }
-        val chipBg = when {
-            liquid && dark -> "#9A3F424A".toColorInt()
-            liquid -> "#B8C3D1".toColorInt()
-            dark -> "#3A3A3C".toColorInt()
-            else -> "#C4C8D0".toColorInt()
-        }
+        val containerBg = if (dark) "#1C1C1E".toColorInt() else "#D4D6DC".toColorInt()
+        val boxBg = if (dark) "#2C2C2E".toColorInt() else "#FFFFFF".toColorInt()
+        val chipBg = if (dark) "#3A3A3C".toColorInt() else "#C4C8D0".toColorInt()
         val fg = if (dark) "#FFFFFF".toColorInt() else "#111111".toColorInt()
         val muted = if (dark) "#AEAEB2".toColorInt() else "#4B5563".toColorInt()
         val accent = if (dark) "#0A84FF".toColorInt() else "#007AFF".toColorInt()
@@ -179,12 +206,9 @@ class LivePreviewBarView(context: Context) : LinearLayout(context) {
 
         textBadge.background = GradientDrawable().apply {
             setColor(boxBg)
-            cornerRadius = dp(9).toFloat()
-            if (liquid) {
-                setStroke(dp(0.8f).coerceAtLeast(1), if (dark) "#33FFFFFF".toColorInt() else "#80FFFFFF".toColorInt())
-            }
+            cornerRadius = dp(if (isLandscape) 7 else 9).toFloat()
         }
-        textBadge.textSize = if (isLandscape) 12.5f else 13f
+        textBadge.textSize = if (isLandscape) 12f else 13f
 
         if (isSensitive) {
             textBadge.text = context.getString(R.string.live_preview_sensitive)
@@ -205,7 +229,7 @@ class LivePreviewBarView(context: Context) : LinearLayout(context) {
         }
 
         val hasText = !isSensitive && previewText.isNotEmpty()
-        clearButton.isEnabled = hasText || isSensitive && previewText.isNotEmpty()
+        clearButton.isEnabled = hasText
         clearButton.alpha = if (hasText) 1f else 0.45f
         clearButton.setTextColor(if (hasText) danger else muted)
         clearButton.background = GradientDrawable().apply {

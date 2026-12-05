@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 
 data class TranslationLanguage(
     val code: String,
@@ -42,7 +43,7 @@ class TranslationManager {
         targetCode: String
     ): Uri {
         val cleanText = text.trim()
-        val builder = Uri.parse(GOOGLE_TRANSLATE_WEB_URL)
+        val builder = GOOGLE_TRANSLATE_WEB_URL.toUri()
             .buildUpon()
             .appendQueryParameter("sl", sourceCode.ifBlank { "auto" })
             .appendQueryParameter("tl", targetCode.ifBlank { "en" })

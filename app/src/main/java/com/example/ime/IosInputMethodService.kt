@@ -11,7 +11,6 @@ import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -41,8 +40,8 @@ import com.example.data.db.ClipboardEntry
 import com.example.data.db.QuickTextSnippet
 import com.example.data.prefs.KeyboardPreferences
 import com.example.data.prefs.LivePreviewMode
-import com.example.data.prefs.OneHandedMode
 import com.example.data.prefs.ThemeMode
+import com.example.data.prefs.ToolbarTool
 import com.example.data.prefs.VietnameseMethod
 import com.example.engine.api.CompositionConfig
 import com.example.engine.api.KeyCoordinate
@@ -92,9 +91,6 @@ class IosInputMethodService : InputMethodService() {
     private var floatingTitleText: TextView? = null
     private var floatingRecenterBtn: TextView? = null
     private var floatingCloseBtn: TextView? = null
-    private var sideHandleRail: LinearLayout? = null
-    private var oneHandSwapBtn: TextView? = null
-    private var oneHandFullBtn: TextView? = null
 
     private var livePreviewBarView: LivePreviewBarView? = null
     private var topToolbarView: TopToolbarView? = null
@@ -122,6 +118,7 @@ class IosInputMethodService : InputMethodService() {
     private var composingRawHistory: String = ""
     private var previousWord: String? = null
     private var lastSwipeCommittedLength: Int = 0
+    private var isTypingActive: Boolean = false
 
     // Toolbar & panel state (secondary panels collapsed by default)
     private var toolbarTab: ToolbarTab = ToolbarTab.SUGGESTIONS
@@ -231,7 +228,7 @@ class IosInputMethodService : InputMethodService() {
         }
 
         val dragTitle = TextView(this).apply {
-            text = "≡ Bàn phím nổi"
+            text = getString(R.string.floating_keyboard_title)
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
@@ -262,7 +259,7 @@ class IosInputMethodService : InputMethodService() {
         var dragStartRawY = 0f
         var baseTransX = 0f
         var baseTransY = 0f
-        dragBar.setOnTouchListener { _, event ->
+        dragBar.setOnTouchListener { v, event ->
             val targetCard = keyboardCardContainer ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -279,52 +276,20 @@ class IosInputMethodService : InputMethodService() {
                     targetCard.translationY = (baseTransY + (event.rawY - dragStartRawY)).coerceIn(-maxY, 0f)
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     val density = resources.displayMetrics.density.coerceAtLeast(1f)
                     val dxDp = targetCard.translationX / density
                     val dyDp = targetCard.translationY / density
                     serviceScope.launch {
                         app.preferencesRepository.setFloatingOffsets(dxDp, dyDp)
                     }
+                    v.performClick()
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> true
                 else -> false
             }
         }
-
-        val rail = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-            visibility = View.GONE
-        }
-        val swapBtn = TextView(this).apply {
-            text = "←"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            contentDescription = "Đổi bên một tay"
-            setOnClickListener {
-                feedbackController.performKeyFeedback(preferences, isSpecialKey = true)
-                val next = if (preferences.oneHandedMode == OneHandedMode.RIGHT) {
-                    OneHandedMode.LEFT
-                } else {
-                    OneHandedMode.RIGHT
-                }
-                serviceScope.launch { app.preferencesRepository.setOneHandedMode(next) }
-            }
-        }
-        val fullBtn = TextView(this).apply {
-            text = "⤢"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            contentDescription = "Mở rộng bàn phím"
-            setOnClickListener {
-                feedbackController.performKeyFeedback(preferences, isSpecialKey = true)
-                serviceScope.launch { app.preferencesRepository.setOneHandedMode(OneHandedMode.OFF) }
-            }
-        }
-        rail.addView(swapBtn, LinearLayout.LayoutParams(dp(44), dp(44)).apply { bottomMargin = dp(12) })
-        rail.addView(fullBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
 
         val previewBar = LivePreviewBarView(this).apply {
             listener = livePreviewListener
@@ -347,13 +312,19 @@ class IosInputMethodService : InputMethodService() {
         card.addView(kbd)
         card.addView(emoji)
 
-        row.addView(rail, LinearLayout.LayoutParams(dp(56), LinearLayout.LayoutParams.WRAP_CONTENT))
         row.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val navInsets = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            v.setPadding(0, 0, 0, navInsets.bottom)
+            val cutoutInsets = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            if (isLandscapeOrientation()) {
+                val leftSafe = maxOf(navInsets.left, cutoutInsets.left)
+                val rightSafe = maxOf(navInsets.right, cutoutInsets.right)
+                v.setPadding(leftSafe, 0, rightSafe, navInsets.bottom)
+            } else {
+                v.setPadding(0, 0, 0, navInsets.bottom)
+            }
             insets
         }
 
@@ -364,9 +335,6 @@ class IosInputMethodService : InputMethodService() {
         floatingTitleText = dragTitle
         floatingRecenterBtn = recenterBtn
         floatingCloseBtn = closeFloatBtn
-        sideHandleRail = rail
-        oneHandSwapBtn = swapBtn
-        oneHandFullBtn = fullBtn
         livePreviewBarView = previewBar
         topToolbarView = toolbar
         keyboardView = kbd
@@ -394,6 +362,7 @@ class IosInputMethodService : InputMethodService() {
         currentEditorInfo = info
         inlineInputTarget = InlineInputTarget.NONE
         sessionPreviewHidden = false
+        isTypingActive = false
         classifyEditorInfo(info)
         toolbarTab = ToolbarTab.SUGGESTIONS
         toolbarCollapsed = !preferences.showToolbar
@@ -426,6 +395,7 @@ class IosInputMethodService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         keyboardView?.dismissPreview()
+        rootContainer?.let { ViewCompat.requestApplyInsets(it) }
         keyboardView?.requestLayout()
         refreshUi()
     }
@@ -534,8 +504,7 @@ class IosInputMethodService : InputMethodService() {
     }
 
     private fun isEffectiveDark(): Boolean =
-        preferences.themeMode == ThemeMode.DARK ||
-            ((preferences.themeMode == ThemeMode.SYSTEM || preferences.themeMode == ThemeMode.LIQUID) && isHostNightMode())
+        preferences.themeMode == ThemeMode.DARK || (preferences.themeMode == ThemeMode.SYSTEM && isHostNightMode())
 
     private fun spaceKeyIndicator(): String = when (activeCompositionConfig().method) {
         VietnameseMethod.TELEX, VietnameseMethod.VNI -> getString(R.string.key_space_vi)
@@ -543,22 +512,16 @@ class IosInputMethodService : InputMethodService() {
     }
 
     private fun updateDockAndContainerStyle() {
-        val row = dockRow ?: return
         val card = keyboardCardContainer ?: return
-        val rail = sideHandleRail ?: return
         val darkEffective = isEffectiveDark()
-        val isLiquid = preferences.themeMode == ThemeMode.LIQUID
         val isFloating = preferences.floatingMode
-        val oneHand = if (isFloating) OneHandedMode.OFF else preferences.oneHandedMode
 
         val bgColor = when (preferences.themeMode) {
             ThemeMode.DARK -> "#1C1C1E".toColorInt()
             ThemeMode.LIGHT -> "#D4D6DC".toColorInt()
             ThemeMode.SYSTEM -> if (darkEffective) "#1C1C1E".toColorInt() else "#D4D6DC".toColorInt()
-            ThemeMode.LIQUID -> if (darkEffective) "#CC1A1D24".toColorInt() else "#CCE4ECF5".toColorInt()
         }
         val fgColor = if (darkEffective) "#FFFFFF".toColorInt() else "#111111".toColorInt()
-        val handleBg = if (darkEffective) "#3A3A3C".toColorInt() else "#FFFFFF".toColorInt()
 
         val radiusPx = dpF(24f)
         card.background = GradientDrawable().apply {
@@ -568,7 +531,7 @@ class IosInputMethodService : InputMethodService() {
             } else {
                 floatArrayOf(radiusPx, radiusPx, radiusPx, radiusPx, 0f, 0f, 0f, 0f)
             }
-            if (isLiquid || isFloating) {
+            if (isFloating) {
                 val rim = if (darkEffective) "#4DFFFFFF".toColorInt() else "#99FFFFFF".toColorInt()
                 setStroke(dp(1), rim)
             }
@@ -580,10 +543,11 @@ class IosInputMethodService : InputMethodService() {
         floatingCloseBtn?.setTextColor(fgColor)
 
         if (isFloating) {
-            rail.visibility = View.GONE
             val screenW = resources.displayMetrics.widthPixels
-            val maxFloatW = dp(if (isLandscapeOrientation()) 460 else 390)
-            val floatW = (screenW * 0.88f).roundToInt().coerceAtMost(maxFloatW).coerceAtLeast(dp(260))
+            val landscape = isLandscapeOrientation()
+            val maxFloatW = dp(if (landscape) 500 else 390)
+            val widthRatio = if (landscape) 0.72f else 0.88f
+            val floatW = (screenW * widthRatio).roundToInt().coerceAtMost(maxFloatW).coerceAtLeast(dp(260))
             card.layoutParams = LinearLayout.LayoutParams(floatW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8)
                 topMargin = dp(8)
@@ -596,54 +560,25 @@ class IosInputMethodService : InputMethodService() {
             card.translationX = 0f
             card.translationY = 0f
 
-            if (oneHand != OneHandedMode.OFF) {
-                rail.visibility = View.VISIBLE
-                oneHandSwapBtn?.text = if (oneHand == OneHandedMode.RIGHT) "←" else "→"
-                listOfNotNull(oneHandSwapBtn, oneHandFullBtn).forEach { btn ->
-                    btn.setTextColor(fgColor)
-                    btn.background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(handleBg)
-                    }
-                }
-                row.removeView(rail)
-                row.removeView(card)
-                val railLp = LinearLayout.LayoutParams(dp(58), LinearLayout.LayoutParams.WRAP_CONTENT)
-                val cardLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                if (oneHand == OneHandedMode.RIGHT) {
-                    row.addView(rail, railLp)
-                    row.addView(card, cardLp)
-                } else {
-                    row.addView(card, cardLp)
-                    row.addView(rail, railLp)
-                }
-            } else {
-                rail.visibility = View.GONE
-                val cardLp = card.layoutParams as? LinearLayout.LayoutParams
-                    ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                cardLp.width = LinearLayout.LayoutParams.MATCH_PARENT
-                cardLp.weight = 0f
-                cardLp.topMargin = 0
-                cardLp.bottomMargin = 0
-                card.layoutParams = cardLp
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                val blurRadius = if (isLiquid && !isFloating) dp(24) else 0
-                window?.window?.setBackgroundBlurRadius(blurRadius)
-            }
+            val cardLp = card.layoutParams as? LinearLayout.LayoutParams
+                ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            cardLp.width = LinearLayout.LayoutParams.MATCH_PARENT
+            cardLp.weight = 0f
+            cardLp.topMargin = 0
+            cardLp.bottomMargin = 0
+            card.layoutParams = cardLp
         }
     }
 
     internal fun isLandscapeOrientation(): Boolean =
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    internal fun shouldShowLivePreview(): Boolean = when (preferences.livePreviewMode) {
-        LivePreviewMode.ALWAYS -> !sessionPreviewHidden
-        LivePreviewMode.OFF -> sessionPreviewForceShow && !sessionPreviewHidden
-        LivePreviewMode.AUTO_LANDSCAPE -> (isLandscapeOrientation() || sessionPreviewForceShow) && !sessionPreviewHidden
+    internal fun shouldShowLivePreview(): Boolean {
+        if (!isLandscapeOrientation()) return false
+        return when (preferences.livePreviewMode) {
+            LivePreviewMode.AUTO_LANDSCAPE -> !sessionPreviewHidden
+            LivePreviewMode.OFF -> sessionPreviewForceShow && !sessionPreviewHidden
+        }
     }
 
     private fun refreshUi() {
@@ -651,8 +586,8 @@ class IosInputMethodService : InputMethodService() {
         val hostNight = isHostNightMode()
         val landscape = isLandscapeOrientation()
         val showPreview = shouldShowLivePreview()
-        val toolbarHeightDp = if (landscape) 36f else 40f
-        val previewHeightDp = if (showPreview) (if (landscape) 31f else 35f) else 0f
+        val toolbarHeightDp = if (landscape) 34f else 40f
+        val previewHeightDp = if (showPreview) (if (landscape) 28f else 35f) else 0f
         val (actionText, blueAction) = resolveActionLabelAndTint()
         val emojiSearchOpen = layoutMode == KeyboardLayoutMode.EMOJI && inlineInputTarget == InlineInputTarget.EMOJI_SEARCH
         keyboardView?.visibility = if (layoutMode == KeyboardLayoutMode.EMOJI && !emojiSearchOpen) View.GONE else View.VISIBLE
@@ -739,7 +674,6 @@ class IosInputMethodService : InputMethodService() {
             voiceEnabled = preferences.voiceInputEnabled,
             translateEnabled = preferences.directTranslateEnabled,
             numberRowVisible = preferences.showNumberRow,
-            oneHanded = preferences.oneHandedMode,
             floating = preferences.floatingMode,
             method = preferences.vietnameseMethod,
             suggestions = suggestions,
@@ -756,7 +690,9 @@ class IosInputMethodService : InputMethodService() {
             translateError = translateError,
             voiceState = voiceState,
             landscape = isLandscapeOrientation(),
-            livePreviewVisible = shouldShowLivePreview()
+            livePreviewVisible = shouldShowLivePreview(),
+            isTypingActive = isTypingActive,
+            pinnedTools = preferences.pinnedToolbarTools
         )
         refreshLivePreviewBar()
     }
@@ -766,6 +702,7 @@ class IosInputMethodService : InputMethodService() {
         composingRawHistory = ""
         previousWord = null
         lastSwipeCommittedLength = 0
+        isTypingActive = false
         mathResult = null
         spellCheckHint = null
     }
@@ -980,8 +917,14 @@ class IosInputMethodService : InputMethodService() {
         if (before.isNotEmpty()) {
             val count = TextTokenizer.lastGraphemeCharCount(before)
             ic.deleteSurroundingText(count, 0)
+            if (before.length <= count && composingWord.isEmpty()) {
+                isTypingActive = false
+            }
         } else {
             ic.deleteSurroundingText(1, 0)
+            if (composingWord.isEmpty()) {
+                isTypingActive = false
+            }
         }
         updateAutoCapState()
         updateSuggestions()
@@ -1011,6 +954,7 @@ class IosInputMethodService : InputMethodService() {
         if (!highConfidence) {
             // Low-confidence swipe: show top 3 candidates for manual tap without auto-committing
             lastSwipeCommittedLength = 0
+            isTypingActive = true
             suggestions = candidates.take(3)
             toolbarTab = ToolbarTab.SUGGESTIONS
             toolbarCollapsed = false
@@ -1030,6 +974,7 @@ class IosInputMethodService : InputMethodService() {
         ic.commitText(committedText, 1)
         lastSwipeCommittedLength = committedText.length
         previousWord = wordOut
+        isTypingActive = true
         if (shiftState == ShiftState.SHIFTED) {
             shiftState = ShiftState.OFF
             keyboardView?.setShiftState(shiftState)
@@ -1194,6 +1139,7 @@ class IosInputMethodService : InputMethodService() {
             )
             composingWord = result.composedText
             composingRawHistory = result.rawKeystrokes
+            isTypingActive = true
             ic.setComposingText(composingWord, 1)
 
             if (shiftState == ShiftState.SHIFTED) {
@@ -1223,6 +1169,7 @@ class IosInputMethodService : InputMethodService() {
                 if (result.consumedKey) {
                     composingWord = result.composedText
                     composingRawHistory = result.rawKeystrokes
+                    isTypingActive = true
                     ic.setComposingText(composingWord, 1)
                     updateSuggestions()
                     refreshToolbar()
@@ -1248,6 +1195,7 @@ class IosInputMethodService : InputMethodService() {
             }
 
             ic.commitText(outText, 1)
+            isTypingActive = outText.any { it.isLetterOrDigit() || "+-*/=()".contains(it) }
             updateAutoCapState()
             updateSuggestions()
             refreshToolbar()
@@ -1334,6 +1282,7 @@ class IosInputMethodService : InputMethodService() {
             } else {
                 ic.commitText("\n", 1)
             }
+            isTypingActive = false
             updateAutoCapState()
             updateSuggestions()
             refreshToolbar()
@@ -1513,24 +1462,16 @@ class IosInputMethodService : InputMethodService() {
             refreshToolbar()
         }
 
-        override fun onQuickToolSelected(item: QuickToolItem) {
+        override fun onQuickToolSelected(item: ToolbarTool) {
             feedbackController.performKeyFeedback(preferences, isSpecialKey = true)
             when (item) {
-                QuickToolItem.ONE_HANDED -> {
-                    val next = if (preferences.oneHandedMode == OneHandedMode.OFF) {
-                        OneHandedMode.RIGHT
-                    } else {
-                        OneHandedMode.OFF
-                    }
-                    serviceScope.launch { app.preferencesRepository.setOneHandedMode(next) }
-                }
-                QuickToolItem.EDIT_TOOLS -> {
+                ToolbarTool.EDIT_TOOLS -> {
                     toolbarTab = ToolbarTab.TOOLS
                     toolbarCollapsed = false
                     inlineInputTarget = InlineInputTarget.NONE
                     refreshToolbar()
                 }
-                QuickToolItem.TRANSLATE -> {
+                ToolbarTool.TRANSLATE -> {
                     if (preferences.directTranslateEnabled) {
                         toolbarTab = ToolbarTab.TRANSLATE
                         toolbarCollapsed = false
@@ -1538,48 +1479,56 @@ class IosInputMethodService : InputMethodService() {
                         refreshToolbar()
                     }
                 }
-                QuickToolItem.FLOATING -> {
+                ToolbarTool.FLOATING -> {
                     val next = !preferences.floatingMode
                     serviceScope.launch { app.preferencesRepository.setFloatingMode(next) }
                 }
-                QuickToolItem.LANGUAGE -> {
+                ToolbarTool.LANGUAGE -> {
                     cycleLanguageMethod()
                 }
-                QuickToolItem.CLIPBOARD -> {
+                ToolbarTool.CLIPBOARD -> {
                     toolbarTab = ToolbarTab.CLIPBOARD
                     toolbarCollapsed = false
                     inlineInputTarget = InlineInputTarget.NONE
                     syncClipboardOnActivation()
                     refreshToolbar()
                 }
-                QuickToolItem.QUICK_TEXT -> {
+                ToolbarTool.QUICK_TEXT -> {
                     toolbarTab = ToolbarTab.TOOLS
                     toolbarCollapsed = false
                     inlineInputTarget = InlineInputTarget.QUICK_TEXT_SEARCH
                     refreshToolbar()
                 }
-                QuickToolItem.THEME -> {
+                ToolbarTool.THEME -> {
                     val next = when (preferences.themeMode) {
                         ThemeMode.SYSTEM -> ThemeMode.LIGHT
                         ThemeMode.LIGHT -> ThemeMode.DARK
-                        ThemeMode.DARK -> ThemeMode.LIQUID
-                        ThemeMode.LIQUID -> ThemeMode.SYSTEM
+                        ThemeMode.DARK -> ThemeMode.SYSTEM
                     }
                     serviceScope.launch { app.preferencesRepository.setThemeMode(next) }
                 }
-                QuickToolItem.NUMBER_ROW -> {
+                ToolbarTool.NUMBER_ROW -> {
                     val next = !preferences.showNumberRow
                     serviceScope.launch { app.preferencesRepository.setShowNumberRow(next) }
                 }
-                QuickToolItem.LIVE_PREVIEW -> {
-                    if (shouldShowLivePreview()) {
-                        sessionPreviewHidden = true
-                        sessionPreviewForceShow = false
+                ToolbarTool.LIVE_PREVIEW -> {
+                    if (isLandscapeOrientation()) {
+                        if (shouldShowLivePreview()) {
+                            sessionPreviewHidden = true
+                            sessionPreviewForceShow = false
+                        } else {
+                            sessionPreviewHidden = false
+                            sessionPreviewForceShow = true
+                        }
+                        refreshUi()
                     } else {
-                        sessionPreviewHidden = false
-                        sessionPreviewForceShow = true
+                        val next = if (preferences.livePreviewMode == LivePreviewMode.AUTO_LANDSCAPE) {
+                            LivePreviewMode.OFF
+                        } else {
+                            LivePreviewMode.AUTO_LANDSCAPE
+                        }
+                        serviceScope.launch { app.preferencesRepository.setLivePreviewMode(next) }
                     }
-                    refreshUi()
                 }
             }
         }
@@ -1748,15 +1697,11 @@ class IosInputMethodService : InputMethodService() {
                 EditToolAction.CUT -> ic.performContextMenuAction(android.R.id.cut)
                 EditToolAction.PASTE -> ic.performContextMenuAction(android.R.id.paste)
                 EditToolAction.UNDO -> {
-                    val handled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        ic.performContextMenuAction(android.R.id.undo)
-                    } else false
+                    val handled = ic.performContextMenuAction(android.R.id.undo)
                     if (!handled) sendCtrlKey(ic, KeyEvent.KEYCODE_Z, shift = false)
                 }
                 EditToolAction.REDO -> {
-                    val handled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        ic.performContextMenuAction(android.R.id.redo)
-                    } else false
+                    val handled = ic.performContextMenuAction(android.R.id.redo)
                     if (!handled) sendCtrlKey(ic, KeyEvent.KEYCODE_Z, shift = true)
                 }
             }

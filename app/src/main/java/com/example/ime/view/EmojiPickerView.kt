@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
+import com.example.R
 import com.example.data.prefs.ThemeMode
 import com.example.ime.layout.EmojiCatalog
 import com.example.ime.layout.EmojiCategory
@@ -73,7 +74,7 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
     }
 
     private val abcButton = TextView(context).apply {
-        text = "ABC"
+        text = context.getString(R.string.emoji_abc)
         gravity = Gravity.CENTER
         textSize = 14f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -81,8 +82,35 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
         setOnClickListener { listener?.onCloseEmoji() }
     }
 
-    private val backspaceButton = TextView(context).apply {
-        text = "⌫"
+    private val backspaceButton = object : TextView(context) {
+        override fun performClick(): Boolean {
+            super.performClick()
+            listener?.onBackspace()
+            return true
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            return when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    listener?.onBackspace()
+                    repeatHandler.postDelayed(repeatRunnable, 360L)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    repeatHandler.removeCallbacks(repeatRunnable)
+                    super.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    repeatHandler.removeCallbacks(repeatRunnable)
+                    true
+                }
+                else -> super.onTouchEvent(event)
+            }
+        }
+    }.apply {
+        text = context.getString(R.string.emoji_backspace)
+        contentDescription = "Xóa ký tự"
         gravity = Gravity.CENTER
         textSize = 18f
         setPadding(dp(18), dp(6), dp(18), dp(6))
@@ -108,21 +136,6 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
         )
         addView(tabScroller, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(scrollView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-
-        backspaceButton.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    listener?.onBackspace()
-                    repeatHandler.postDelayed(repeatRunnable, 360L)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    repeatHandler.removeCallbacks(repeatRunnable)
-                    true
-                }
-                else -> false
-            }
-        }
 
         val spacer = android.view.View(context)
         footerRow.addView(abcButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)))
@@ -154,11 +167,22 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
         this.isLandscape = landscape
 
         if (heightChanged) {
-            val targetH = when {
-                landscape && searchActive -> dp(90)
-                landscape -> dp(148)
-                searchActive -> dp(122)
-                else -> dp(250)
+            val targetH = if (landscape) {
+                val cfgH = resources.configuration.screenHeightDp
+                val cfgW = resources.configuration.screenWidthDp
+                val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                val viewportHeightDp = if (cfgH > 0 && cfgW > 0) {
+                    minOf(cfgH.toFloat(), cfgW.toFloat())
+                } else {
+                    minOf(resources.displayMetrics.heightPixels / density, resources.displayMetrics.widthPixels / density)
+                }.coerceAtLeast(280f)
+                if (searchActive) {
+                    dp((viewportHeightDp * 0.25f).coerceIn(82f, 120f))
+                } else {
+                    dp((viewportHeightDp * 0.42f - 28f).coerceIn(136f, 224f))
+                }
+            } else {
+                if (searchActive) dp(122) else dp(250)
             }
             layoutParams = (layoutParams ?: LayoutParams(LayoutParams.MATCH_PARENT, targetH)).apply {
                 height = targetH
@@ -173,28 +197,13 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
     }
 
     private fun effectiveDark(): Boolean =
-        themeMode == ThemeMode.DARK || ((themeMode == ThemeMode.SYSTEM || themeMode == ThemeMode.LIQUID) && hostNightMode)
+        themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && hostNightMode)
 
     private fun applyTheme() {
         val dark = effectiveDark()
-        val liquid = themeMode == ThemeMode.LIQUID
-        val bg = when {
-            liquid -> "#00000000".toColorInt()
-            dark -> "#1C1C1E".toColorInt()
-            else -> "#D4D6DC".toColorInt()
-        }
-        val inputBg = when {
-            liquid && dark -> "#8C2C2F36".toColorInt()
-            liquid -> "#C7FFFFFF".toColorInt()
-            dark -> "#2C2C2E".toColorInt()
-            else -> "#FFFFFF".toColorInt()
-        }
-        val keyBg = when {
-            liquid && dark -> "#9A3F424A".toColorInt()
-            liquid -> "#B8C3D1".toColorInt()
-            dark -> "#3A3A3C".toColorInt()
-            else -> "#B4B8C2".toColorInt()
-        }
+        val bg = if (dark) "#1C1C1E".toColorInt() else "#D4D6DC".toColorInt()
+        val inputBg = if (dark) "#2C2C2E".toColorInt() else "#FFFFFF".toColorInt()
+        val keyBg = if (dark) "#3A3A3C".toColorInt() else "#B4B8C2".toColorInt()
         val fg = if (dark) "#FFFFFF".toColorInt() else "#111111".toColorInt()
         val hintColor = if (dark) "#AEAEB2".toColorInt() else "#4B5563".toColorInt()
         val accent = if (dark) "#0A84FF".toColorInt() else "#007AFF".toColorInt()
@@ -226,17 +235,12 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
     private fun renderTabs() {
         categoryTabsRow.removeAllViews()
         val dark = effectiveDark()
-        val activeBg = when {
-            themeMode == ThemeMode.LIQUID && dark -> "#9A3F424A".toColorInt()
-            themeMode == ThemeMode.LIQUID -> "#D9FFFFFF".toColorInt()
-            dark -> "#3A3A3C".toColorInt()
-            else -> "#FFFFFF".toColorInt()
-        }
+        val activeBg = if (dark) "#3A3A3C".toColorInt() else "#FFFFFF".toColorInt()
         val fg = if (dark) "#FFFFFF".toColorInt() else "#111111".toColorInt()
 
         for (cat in EmojiCategory.entries) {
             val tab = TextView(context).apply {
-                text = "${cat.icon} ${cat.title}"
+                text = context.getString(R.string.emoji_tab_label, cat.icon, cat.title)
                 textSize = 12f
                 setTextColor(fg)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -283,7 +287,17 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
             return
         }
 
-        val cols = if (isLandscape) 10 else 8
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val widthDp = when {
+            width > 0 -> width / density
+            resources.configuration.screenWidthDp > 0 -> resources.configuration.screenWidthDp.toFloat()
+            else -> resources.displayMetrics.widthPixels / density
+        }
+        val cols = when {
+            isLandscape && widthDp >= 900f -> 12
+            isLandscape -> 10
+            else -> 8
+        }
         val rowHeight = dp(if (isLandscape) 34 else 42)
         val glyphSp = if (isLandscape) 20f else 24f
         var idx = 0

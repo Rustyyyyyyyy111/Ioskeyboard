@@ -9,8 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +49,7 @@ import com.example.ui.screens.ClipboardAndQuickTextScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PrivacyScreen
 import com.example.ui.screens.SoundHapticsScreen
+import com.example.ui.screens.ToolbarCustomizerScreen
 import com.example.ui.screens.TranslationScreen
 import com.example.ui.screens.TypingScreen
 import com.example.ui.theme.IosKeyboardTheme
@@ -152,6 +155,7 @@ fun CompanionAppRoot(
 
     val title = when (currentRoute) {
         AppRoutes.APPEARANCE -> "Giao diện & Bố cục"
+        AppRoutes.TOOLBAR -> "Tùy chỉnh thanh công cụ"
         AppRoutes.TYPING -> "Kiểu gõ & Tiếng Việt"
         AppRoutes.SOUND_HAPTICS -> "Âm thanh & Rung phản hồi"
         AppRoutes.CLIPBOARD -> "Bảng nhớ tạm & Nhập nhanh"
@@ -163,6 +167,7 @@ fun CompanionAppRoot(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -199,6 +204,9 @@ fun CompanionAppRoot(
             }
             composable(AppRoutes.APPEARANCE) {
                 AppearanceScreen(preferences = prefs, viewModel = viewModel)
+            }
+            composable(AppRoutes.TOOLBAR) {
+                ToolbarCustomizerScreen(preferences = prefs, viewModel = viewModel)
             }
             composable(AppRoutes.TYPING) {
                 TypingScreen(

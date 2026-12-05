@@ -5,7 +5,6 @@
     <string name="subtype_vietnamese_telex">Tiếng Việt (Telex / VNI)</string>
     <string name="subtype_english_us">Tiếng Anh (Mỹ)</string>
 
-    <string name="tab_suggestions">Gợi ý</string>
     <string name="tab_clipboard">Bảng nhớ tạm</string>
     <string name="tab_translate">Dịch</string>
     <string name="tab_tools">Công cụ</string>
@@ -17,7 +16,6 @@
     <string name="action_done">Xong</string>
     <string name="action_return">Xuống dòng</string>
 
-    <string name="key_space_label">dấu cách</string>
     <string name="key_space_vi">Việt</string>
     <string name="key_space_en">A</string>
     <string name="trackpad_hint">Bàn di — Trượt để chuyển con trỏ</string>
@@ -27,7 +25,6 @@
     <string name="translate_input_hint">Nhập hoặc dán văn bản cần dịch…</string>
     <string name="translate_open_google">Mở Google Dịch</string>
     <string name="translate_handoff_hint">Mở nhanh ứng dụng Google Dịch hoặc trình duyệt web; văn bản đang gõ được giữ nguyên.</string>
-    <string name="quick_text_title">Nhập nhanh</string>
     <string name="voice_listening">Đang nghe…</string>
     <string name="voice_done">Xong</string>
     <string name="voice_cancel">Hủy</string>
@@ -41,4 +38,10 @@
     <string name="live_preview_copy">Chép</string>
     <string name="live_preview_copied">Đã chép</string>
     <string name="live_preview_hide">Ẩn</string>
+    <string name="floating_keyboard_title">≡ Bàn phím nổi</string>
+    <string name="emoji_abc">ABC</string>
+    <string name="emoji_backspace">⌫</string>
+    <string name="emoji_tab_label">%1$s %2$s</string>
+    <string name="quick_text_empty_hint">Chưa có mẫu nhập nhanh. Bạn có thể thêm trong Cài đặt.</string>
+    <string name="quick_text_item_title">%1$s • %2$s</string>
 </resources>

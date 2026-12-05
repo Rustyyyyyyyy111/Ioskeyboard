@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -292,6 +294,7 @@ fun SoundHapticsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClipboardAndQuickTextScreen(
     preferences: KeyboardPreferences,
@@ -318,23 +321,12 @@ fun ClipboardAndQuickTextScreen(
                     onCheckedChange = viewModel::setClipboardHistoryEnabled
                 )
                 Text("Tự động hết hạn mục chưa ghim", style = MaterialTheme.typography.titleMedium)
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    ClipboardExpiration.entries.take(3).forEach { exp ->
-                        FilterChip(
-                            selected = preferences.clipboardExpiration == exp,
-                            onClick = { viewModel.setClipboardExpiration(exp) },
-                            label = { Text(exp.label) }
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ClipboardExpiration.entries.drop(3).forEach { exp ->
+                    ClipboardExpiration.entries.forEach { exp ->
                         FilterChip(
                             selected = preferences.clipboardExpiration == exp,
                             onClick = { viewModel.setClipboardExpiration(exp) },
@@ -359,14 +351,14 @@ fun ClipboardAndQuickTextScreen(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 600.dp)
+                        .widthIn(max = 760.dp)
                 )
             }
             items(clipboardEntries, key = { it.id }) { entry ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 600.dp),
+                        .widthIn(max = 760.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Row(
@@ -399,7 +391,7 @@ fun ClipboardAndQuickTextScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 600.dp),
+                    .widthIn(max = 760.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -419,7 +411,7 @@ fun ClipboardAndQuickTextScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 600.dp),
+                    .widthIn(max = 760.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Row(

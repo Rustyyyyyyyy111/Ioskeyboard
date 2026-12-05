@@ -80,13 +80,6 @@ class IosKeyboardView(context: Context) : View(context) {
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
     }
-    private val liquidSpecularPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val liquidGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -117,7 +110,6 @@ class IosKeyboardView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val swipePath = Path()
-    private val specularPath = Path()
     private val drawRect = RectF()
     private val popupRect = RectF()
     private val popupShadowRect = RectF()
@@ -133,8 +125,6 @@ class IosKeyboardView(context: Context) : View(context) {
     private var colorSpecialKey = "#B4B8C2".toColorInt()
     private var colorSpecialPressed = "#9DA2AE".toColorInt()
     private var colorKeyBorder = "#00000000".toColorInt()
-    private var colorSpecularRim = "#00000000".toColorInt()
-    private var colorLiquidGlow = "#4DFFFFFF".toColorInt()
     private var colorText = "#111111".toColorInt()
     private var colorSubtleText = "#525866".toColorInt()
     private var colorBlueAction = "#007AFF".toColorInt()
@@ -142,7 +132,6 @@ class IosKeyboardView(context: Context) : View(context) {
     private var colorCapsActiveFill = "#FFFFFF".toColorInt()
     private var colorCapsActiveIcon = "#111111".toColorInt()
     private var hasKeyBorder = false
-    private var isLiquidMode = false
 
     // Press animation state (spring/glow feedback for Liquid & responsive tap feel)
     private var pressAnimBox: KeyBox? = null
@@ -292,11 +281,9 @@ class IosKeyboardView(context: Context) : View(context) {
     }
 
     private fun isEffectiveDark(): Boolean =
-        themeMode == ThemeMode.DARK ||
-            ((themeMode == ThemeMode.SYSTEM || themeMode == ThemeMode.LIQUID) && hostNightMode)
+        themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && hostNightMode)
 
     private fun applyThemeColors() {
-        isLiquidMode = themeMode == ThemeMode.LIQUID
         val resolvedSolidMode = when (themeMode) {
             ThemeMode.SYSTEM -> if (hostNightMode) ThemeMode.DARK else ThemeMode.LIGHT
             else -> themeMode
@@ -309,8 +296,6 @@ class IosKeyboardView(context: Context) : View(context) {
                 colorSpecialKey = "#2C2C2E".toColorInt()
                 colorSpecialPressed = "#464649".toColorInt()
                 colorKeyBorder = "#00000000".toColorInt()
-                colorSpecularRim = "#00000000".toColorInt()
-                colorLiquidGlow = "#26FFFFFF".toColorInt()
                 hasKeyBorder = false
                 colorText = "#FFFFFF".toColorInt()
                 colorSubtleText = "#AEAEB2".toColorInt()
@@ -330,8 +315,6 @@ class IosKeyboardView(context: Context) : View(context) {
                 colorSpecialKey = "#B4B8C2".toColorInt()
                 colorSpecialPressed = "#9DA2AE".toColorInt()
                 colorKeyBorder = "#14111111".toColorInt()
-                colorSpecularRim = "#00000000".toColorInt()
-                colorLiquidGlow = "#33007AFF".toColorInt()
                 hasKeyBorder = true
                 colorText = "#111111".toColorInt()
                 colorSubtleText = "#4B5563".toColorInt()
@@ -344,55 +327,10 @@ class IosKeyboardView(context: Context) : View(context) {
                 popupShadowPaint.color = "#30000000".toColorInt()
                 popupHighlightPaint.color = "#007AFF".toColorInt()
             }
-            ThemeMode.LIQUID -> {
-                if (hostNightMode) {
-                    colorBackground = "#00000000".toColorInt() // Container handles translucent frosted bg
-                    colorLetterKey = "#9A3F424A".toColorInt()
-                    colorLetterPressed = "#CC646A78".toColorInt()
-                    colorSpecialKey = "#8C2C2F36".toColorInt()
-                    colorSpecialPressed = "#BF484D58".toColorInt()
-                    colorKeyBorder = "#33FFFFFF".toColorInt()
-                    colorSpecularRim = "#8CFFFFFF".toColorInt()
-                    colorLiquidGlow = "#5564D2FF".toColorInt()
-                    hasKeyBorder = true
-                    colorText = "#FFFFFF".toColorInt()
-                    colorSubtleText = "#D1D5DB".toColorInt()
-                    colorBlueAction = "#CC0A84FF".toColorInt()
-                    colorBluePressed = "#FF2D9CFF".toColorInt()
-                    colorCapsActiveFill = "#E6FFFFFF".toColorInt()
-                    colorCapsActiveIcon = "#111111".toColorInt()
-                    swipePaint.color = "#9964D2FF".toColorInt()
-                    popupPaint.color = "#E6383C44".toColorInt()
-                    popupShadowPaint.color = "#66000000".toColorInt()
-                    popupHighlightPaint.color = "#0A84FF".toColorInt()
-                } else {
-                    colorBackground = "#00000000".toColorInt()
-                    colorLetterKey = "#C7FFFFFF".toColorInt()
-                    colorLetterPressed = "#F5FFFFFF".toColorInt()
-                    colorSpecialKey = "#9EAAB9C9".toColorInt()
-                    colorSpecialPressed = "#C78E99A8".toColorInt()
-                    colorKeyBorder = "#44FFFFFF".toColorInt()
-                    colorSpecularRim = "#E6FFFFFF".toColorInt()
-                    colorLiquidGlow = "#4D007AFF".toColorInt()
-                    hasKeyBorder = true
-                    colorText = "#0F172A".toColorInt()
-                    colorSubtleText = "#334155".toColorInt()
-                    colorBlueAction = "#E6007AFF".toColorInt()
-                    colorBluePressed = "#FF0062D6".toColorInt()
-                    colorCapsActiveFill = "#F2FFFFFF".toColorInt()
-                    colorCapsActiveIcon = "#0F172A".toColorInt()
-                    swipePaint.color = "#8C007AFF".toColorInt()
-                    popupPaint.color = "#F2FFFFFF".toColorInt()
-                    popupShadowPaint.color = "#2E0F172A".toColorInt()
-                    popupHighlightPaint.color = "#007AFF".toColorInt()
-                }
-            }
         }
         bgPaint.color = colorBackground
         borderPaint.color = colorKeyBorder
         borderPaint.strokeWidth = dp(0.6f)
-        liquidSpecularPaint.color = colorSpecularRim
-        liquidSpecularPaint.strokeWidth = dp(1f)
         swipePaint.strokeWidth = dp(5f)
     }
 
@@ -407,19 +345,59 @@ class IosKeyboardView(context: Context) : View(context) {
         measureKeyRects(width, height)
     }
 
+    internal fun landscapeContentPaddingPx(totalWidthPx: Int): Float {
+        if (!isLandscapeMode || totalWidthPx <= 0) return dp(4f)
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val totalWidthDp = totalWidthPx / density
+        val targetGridWDp = when {
+            layoutMode == KeyboardLayoutMode.NUMERIC_PHONE -> minOf(totalWidthDp - 24f, 440f)
+            totalWidthDp >= 900f -> minOf(totalWidthDp - 48f, 760f)
+            totalWidthDp >= 700f -> minOf(totalWidthDp - 32f, 680f)
+            else -> totalWidthDp - 20f
+        }.coerceAtLeast(240f)
+        return ((totalWidthPx - dp(targetGridWDp)) / 2f).coerceAtLeast(dp(10f))
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val desiredWidth = MeasureSpec.getSize(widthMeasureSpec)
         val rowCount = rows.size.coerceAtLeast(4)
         val desiredHeight = if (isLandscapeMode) {
             val density = resources.displayMetrics.density.coerceAtLeast(1f)
-            val screenHeightDp = (resources.displayMetrics.heightPixels / density).coerceAtLeast(280f)
-            // Keep total IME footprint compact (~45-50% of landscape viewport height)
-            val totalBudgetDp = screenHeightDp * 0.48f
-            val minKeyboardDp = rowCount * 22.5f + 10f
+            val cfgH = resources.configuration.screenHeightDp
+            val cfgW = resources.configuration.screenWidthDp
+            val viewportHeightDp = if (cfgH > 0 && cfgW > 0) {
+                minOf(cfgH.toFloat(), cfgW.toFloat())
+            } else {
+                minOf(resources.displayMetrics.heightPixels / density, resources.displayMetrics.widthPixels / density)
+            }.coerceAtLeast(280f)
+
+            val isTabletViewport = viewportHeightDp >= 560f
+            val budgetRatio = when {
+                viewportHeightDp >= 640f -> 0.42f
+                viewportHeightDp >= 460f -> 0.48f
+                else -> 0.54f
+            }
+            val totalBudgetDp = viewportHeightDp * budgetRatio
+            val minKeyHeightDp = if (isTabletViewport) 34f else 26.5f
+            val vGapDp = if (rowCount >= 5) 4.5f else 5.5f
+            val minKeyboardDp = rowCount * minKeyHeightDp + (rowCount - 1) * vGapDp + 9f
             val maxKeyboardDp = (totalBudgetDp - reservedTopChromeDp).coerceAtLeast(minKeyboardDp)
-            val baseRowHeightDp = if (rowCount >= 5) 27f else 32f
-            val rawDp = (rowCount * baseRowHeightDp + 12f) * preferences.keyboardHeightScale
-            dp(rawDp.coerceAtMost(maxKeyboardDp).coerceAtLeast(minKeyboardDp)).roundToInt()
+            val baseRowHeightDp = when {
+                isTabletViewport && rowCount >= 5 -> 40f
+                isTabletViewport -> 46f
+                rowCount >= 5 -> 29.5f
+                else -> 34.5f
+            }
+            val rawDp = (rowCount * baseRowHeightDp + (rowCount - 1) * vGapDp + 9f) * preferences.keyboardHeightScale
+            val computedPx = dp(rawDp.coerceIn(minKeyboardDp, maxKeyboardDp)).roundToInt()
+
+            val hMode = MeasureSpec.getMode(heightMeasureSpec)
+            val hSize = MeasureSpec.getSize(heightMeasureSpec)
+            if ((hMode == MeasureSpec.AT_MOST || hMode == MeasureSpec.EXACTLY) && hSize > 0) {
+                computedPx.coerceAtMost(hSize)
+            } else {
+                computedPx
+            }
         } else {
             val baseRowHeightDp = if (rowCount >= 5) 44f else 51f
             dp((rowCount * baseRowHeightDp + 20f) * preferences.keyboardHeightScale).roundToInt()
@@ -437,11 +415,22 @@ class IosKeyboardView(context: Context) : View(context) {
         letterCoordinates.clear()
         if (w <= 0 || h <= 0 || rows.isEmpty()) return
 
-        val horizPad = dp(if (isLandscapeMode) 6f else 4f)
-        val topPad = dp(if (isLandscapeMode) 3.5f else 6f)
-        val bottomPad = dp(if (isLandscapeMode) 4.5f else 8f)
-        val hGap = dp(preferences.keySpacingDp)
-        val vGap = dp(if (isLandscapeMode) 4f else 8f)
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val totalWidthDp = w / density
+        val horizPad = if (isLandscapeMode) landscapeContentPaddingPx(w) else dp(4f)
+        val topPad = dp(if (isLandscapeMode) 4f else 6f)
+        val bottomPad = dp(if (isLandscapeMode) 5f else 8f)
+        val hGap = if (isLandscapeMode) {
+            val landscapeGapDp = if (totalWidthDp >= 720f) {
+                maxOf(preferences.keySpacingDp, 6f).coerceAtMost(8f)
+            } else {
+                maxOf(preferences.keySpacingDp, 5f).coerceAtMost(7f)
+            }
+            dp(landscapeGapDp)
+        } else {
+            dp(preferences.keySpacingDp)
+        }
+        val vGap = dp(if (isLandscapeMode) (if (rows.size >= 5) 4.5f else 5.5f) else 8f)
         val totalRows = rows.size
         val usableH = (h - topPad - bottomPad - vGap * (totalRows - 1)).coerceAtLeast(1f)
         val rowH = usableH / totalRows
@@ -521,7 +510,13 @@ class IosKeyboardView(context: Context) : View(context) {
         if (colorBackground != 0) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         }
-        val radius = dp(preferences.keyCornerRadiusDp)
+        val baseRadius = dp(preferences.keyCornerRadiusDp)
+        val sampleKeyH = keyBoxes.firstOrNull()?.rect?.height() ?: dp(32f)
+        val radius = if (isLandscapeMode) {
+            minOf(baseRadius, (sampleKeyH * 0.24f).coerceAtLeast(dp(5.5f)))
+        } else {
+            baseRadius
+        }
         val keyDimAlpha = if (isTrackpadMode) 65 else 255
 
         for (box in keyBoxes) {
@@ -557,14 +552,6 @@ class IosKeyboardView(context: Context) : View(context) {
                 }
             }
 
-            // Liquid press glow halo
-            if (isLiquidMode && isPressed) {
-                val pad = dp(2.5f * pressAnimProgress.coerceAtLeast(0.4f))
-                popupShadowRect.set(drawRect.left - pad, drawRect.top - pad, drawRect.right + pad, drawRect.bottom + pad)
-                liquidGlowPaint.color = colorLiquidGlow
-                canvas.drawRoundRect(popupShadowRect, radius + pad * 0.5f, radius + pad * 0.5f, liquidGlowPaint)
-            }
-
             keyPaint.color = fillColor
             if (isTrackpadMode && spec.type != KeyType.SPACE) {
                 keyPaint.alpha = (keyPaint.alpha * 0.45f).roundToInt()
@@ -573,10 +560,6 @@ class IosKeyboardView(context: Context) : View(context) {
 
             if (hasKeyBorder) {
                 canvas.drawRoundRect(drawRect, radius, radius, borderPaint)
-            }
-
-            if (isLiquidMode) {
-                drawLiquidTopLeftSpecular(canvas, drawRect, radius)
             }
 
             // Draw key content (no heavy drop shadows)
@@ -598,17 +581,6 @@ class IosKeyboardView(context: Context) : View(context) {
         altPopupKey?.let { anchor ->
             drawAlternativesPopup(canvas, anchor)
         }
-    }
-
-    private fun drawLiquidTopLeftSpecular(canvas: Canvas, rect: RectF, radius: Float) {
-        val inset = dp(0.6f)
-        val r = radius.coerceAtMost(minOf(rect.width(), rect.height()) * 0.45f)
-        specularPath.reset()
-        specularPath.moveTo(rect.left + inset, rect.bottom - r)
-        specularPath.lineTo(rect.left + inset, rect.top + r)
-        specularPath.quadTo(rect.left + inset, rect.top + inset, rect.left + r, rect.top + inset)
-        specularPath.lineTo(rect.right - r, rect.top + inset)
-        canvas.drawPath(specularPath, liquidSpecularPaint)
     }
 
     private fun drawKeyContent(
@@ -679,10 +651,10 @@ class IosKeyboardView(context: Context) : View(context) {
                     rawLabel
                 }
                 val cornerHint = spec.secondaryHint
-                val minHintHeight = if (isLandscapeMode) dp(21f) else dp(30f)
+                val minHintHeight = if (isLandscapeMode) dp(25f) else dp(30f)
                 val showCornerHint = (preferences.showKeyHints || isFlickHighlight) &&
                     cornerHint != null &&
-                    rect.width() >= dp(22f) &&
+                    rect.width() >= dp(24f) &&
                     rect.height() >= minHintHeight
 
                 if (showCornerHint) {
@@ -691,17 +663,21 @@ class IosKeyboardView(context: Context) : View(context) {
                     hintTextPaint.textSize = if (isFlickHighlight) {
                         sp(10.5f * scale).coerceAtMost(rect.height() * 0.28f)
                     } else {
-                        sp(8.5f * scale).coerceAtMost(rect.height() * 0.23f)
+                        sp(8.5f * scale).coerceAtMost(rect.height() * 0.22f)
                     }
-                    val hintX = rect.right - dp(3.5f)
-                    val hintY = rect.top + dp(if (isLandscapeMode) 1.5f else 2.5f) - hintTextPaint.ascent()
+                    val hintX = rect.right - dp(if (isLandscapeMode) 4f else 3.5f)
+                    val hintY = rect.top + dp(if (isLandscapeMode) 1.8f else 2.5f) - hintTextPaint.ascent()
                     canvas.drawText(cornerHint, hintX, hintY, hintTextPaint)
                 }
 
                 textPaint.color = colorText
                 textPaint.alpha = if (isFlickHighlight) (alphaValue * 0.45f).roundToInt() else alphaValue
-                textPaint.textSize = minOf(sp(21f * scale), rect.height() * 0.56f)
-                val centerY = if (showCornerHint) cy + dp(if (isLandscapeMode) 2f else 1.5f) else cy
+                textPaint.textSize = if (isLandscapeMode) {
+                    minOf(sp(18.5f * scale), rect.height() * 0.52f)
+                } else {
+                    minOf(sp(21f * scale), rect.height() * 0.56f)
+                }
+                val centerY = if (showCornerHint) cy + dp(if (isLandscapeMode) 2.2f else 1.5f) else cy
                 val y = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
                 canvas.drawText(display, cx, y, textPaint)
             }
@@ -741,6 +717,11 @@ class IosKeyboardView(context: Context) : View(context) {
                 textPaint
             )
         }
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -935,6 +916,7 @@ class IosKeyboardView(context: Context) : View(context) {
                 invalidate()
 
                 if (key != null && event.actionMasked == MotionEvent.ACTION_UP) {
+                    performClick()
                     dispatchKeyTap(key.spec, event.eventTime)
                 }
                 return true
@@ -1016,8 +998,12 @@ class IosKeyboardView(context: Context) : View(context) {
         } else {
             box.spec.label
         }
-        val pw = (box.rect.width() * 1.38f).roundToInt().coerceAtLeast(dp(44f).roundToInt())
-        val ph = (box.rect.height() * 1.18f).roundToInt().coerceAtLeast(dp(50f).roundToInt())
+        val pw = (box.rect.width() * (if (isLandscapeMode) 1.24f else 1.38f))
+            .roundToInt()
+            .coerceIn(dp(if (isLandscapeMode) 36f else 44f).roundToInt(), dp(if (isLandscapeMode) 64f else 72f).roundToInt())
+        val ph = (box.rect.height() * (if (isLandscapeMode) 1.15f else 1.18f))
+            .roundToInt()
+            .coerceAtLeast(dp(if (isLandscapeMode) 38f else 50f).roundToInt())
         previewView.text = label
         previewView.setTextColor(colorText)
         val isDarkVisual = isEffectiveDark()

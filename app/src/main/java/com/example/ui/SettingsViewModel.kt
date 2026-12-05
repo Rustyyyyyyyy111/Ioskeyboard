@@ -13,8 +13,8 @@ import com.example.data.db.QuickTextSnippet
 import com.example.data.prefs.ClipboardExpiration
 import com.example.data.prefs.KeyboardPreferences
 import com.example.data.prefs.LivePreviewMode
-import com.example.data.prefs.OneHandedMode
 import com.example.data.prefs.ThemeMode
+import com.example.data.prefs.ToolbarTool
 import com.example.data.prefs.VietnameseMethod
 import com.example.ime.IosInputMethodService
 import com.example.ime.feedback.FeedbackController
@@ -117,8 +117,24 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setShowNumberRow(show: Boolean) = viewModelScope.launch { prefsRepo.setShowNumberRow(show) }
     fun setShowKeyHints(show: Boolean) = viewModelScope.launch { prefsRepo.setShowKeyHints(show) }
     fun setEnableKeyFlicks(enabled: Boolean) = viewModelScope.launch { prefsRepo.setEnableKeyFlicks(enabled) }
-    fun setOneHandedMode(mode: OneHandedMode) = viewModelScope.launch { prefsRepo.setOneHandedMode(mode) }
     fun setFloatingMode(enabled: Boolean) = viewModelScope.launch { prefsRepo.setFloatingMode(enabled) }
+
+    fun attachToolbarTool(tool: ToolbarTool) = viewModelScope.launch {
+        prefsRepo.attachToolbarTool(tool)
+    }
+
+    fun removeToolbarTool(tool: ToolbarTool) = viewModelScope.launch {
+        prefsRepo.removeToolbarTool(tool)
+    }
+
+    fun moveToolbarTool(tool: ToolbarTool, delta: Int) = viewModelScope.launch {
+        prefsRepo.moveToolbarTool(tool, delta)
+    }
+
+    fun resetToolbarTools() = viewModelScope.launch {
+        prefsRepo.resetToolbarTools()
+        _statusMessage.value = "Đã đặt lại thanh công cụ mặc định"
+    }
 
     fun setVietnameseMethod(method: VietnameseMethod) = viewModelScope.launch { prefsRepo.setVietnameseMethod(method) }
     fun setModernTonePlacement(modern: Boolean) = viewModelScope.launch { prefsRepo.setModernTonePlacement(modern) }

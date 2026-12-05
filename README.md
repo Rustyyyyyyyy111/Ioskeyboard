@@ -1,42 +1,52 @@
 # IOS Keyboard
 
-A privacy-first Android system keyboard (`InputMethodService`) combining a **Gboard-style compact top bar & quick-tools drawer** with **iOS/iPadOS squircle key styling**, four persisted themes (**Hệ thống**, **Sáng**, **Tối**, **Liquid**), 100% Vietnamese UI localization, **Voice Input**, an **OpenKey-modeled pure Kotlin Vietnamese Telex/VNI engine**, downward **Key Flicks**, and fast **Google Translate** handoff.
+A privacy-first Android system keyboard (`InputMethodService`) combining a **Gboard-style customizable icon toolbar & quick-tools grid** with **iOS/iPadOS squircle key styling**, three clean persisted themes (**Hệ thống**, **Sáng**, **Tối**), 100% Vietnamese UI localization, **Voice Input**, an **OpenKey-modeled pure Kotlin Vietnamese Telex/VNI engine**, downward **Key Flicks**, landscape-only **Live Typing Preview**, and fast **Google Translate** handoff.
 
 ---
 
 ## 1. Project Overview
-**IOS Keyboard** (`com.laughing.ioskeyboard`, build namespace `com.example`) is an Android Input Method Editor built in Kotlin with a custom `Canvas` keyboard surface, a Gboard-inspired adaptive launcher icon, and a Jetpack Compose Material 3 companion app for setup, appearance/typing preferences, Google Translate pairing, and privacy controls.
+**IOS Keyboard** (`com.laughing.ioskeyboard`, build namespace `com.example`) is an Android Input Method Editor built in Kotlin with a custom `Canvas` keyboard surface, a Gboard-inspired adaptive launcher icon, and a Jetpack Compose Material 3 companion app for setup, toolbar icon customization, appearance/typing preferences, Google Translate pairing, and privacy controls.
 
 All user-facing UI across both the IME keyboard and the Companion Settings app is localized into natural Vietnamese.
 
 ## 2. Feature List
-- **Gboard Compact Top Bar (`~40.dp`) & Quick-Tools Drawer**:
-  - **Left `[⊞]`**: Expands/collapses a 3×3 quick-action grid (**Một tay**, **Chỉnh sửa**, **Dịch**, **Nổi**, **Ngôn ngữ**, **Bảng nhớ tạm**, **Văn bản nhanh**, **Giao diện**, **Hàng số**) with a clean `✕` close button.
-  - **Center**: 3 suggestion / spell-check / live arithmetic evaluation (`25*4` → `= 100`) chips; Clipboard, Google Translate handoff bar, Edit Tools, and Quick Text panels stay collapsed until tapped.
+- **Gboard-Style Customizable Icon Toolbar (`~36–40.dp`) & Quick-Tools Grid**:
+  - **Left `[⊞]`**: Expands/collapses an icon-first Quick Tools drawer (**Bảng nhớ tạm**, **Dịch**, **Chỉnh sửa**, **Văn bản nhanh**, **Ngôn ngữ**, **Giao diện**, **Hàng số**, **Nổi**, **Xem trước gõ**) rendered as circular vector icon badges (`4` columns in portrait, `5` columns in landscape) with a clean `✕` close button.
+  - **Center (Idle vs. Typing)**: Displays up to **4 user-selected custom vector icons** when idle (default: **Bảng nhớ tạm**, **Dịch**, **Ngôn ngữ**, **Giao diện**), and automatically switches to up to 3 word-suggestion / spell-check / live arithmetic evaluation (`25*4` → `= 100`) chips while actively typing.
   - **Right `[🎤]`**: Dedicated Vietnamese **Giọng nói** button opening a live listening bar (`Đang nghe…`, partial transcript, `Hủy`, `Xong`) with Companion mic permission prompt or Voice IME picker fallback.
+- **100% Vietnamese Settings Icon Customizer (`Thanh công cụ & Tùy chỉnh icon`)**:
+  - Built directly into Companion Settings (accessible from both the Home menu and **Giao diện & Bố cục**):
+    - **Gắn icon**: Attach available feature icons into the 4-slot top bar.
+    - **Xóa icon**: Remove pinned icons back to the available list.
+    - **Đổi vị trí**: Reorder active icons up/down (**Lên / Xuống**) or reset to the 4 default icons (**Đặt lại mặc định**).
+    - All changes persist immediately in DataStore and update both the Compose live preview and active IME toolbar.
 - **Phone & Landscape Layout with iOS / iPadOS Visual Polish**:
-  - Preserves familiar phone row positions (`1–0` toggleable number row, `Q–P`, indented `A–L`, `Z–M`, bottom row) with `24.dp` top outer corners, `11.dp` squircle letter keys, `4.5.dp` / `8.dp` gaps, and no heavy key shadows.
-  - **Balanced Landscape Proportions**: Disables Android's fullscreen extract takeover (`onEvaluateFullscreenMode() = false`) and caps keyboard + toolbar height around `45–50%` of landscape viewport height with proportionally scaled rows, icons, corner hints, Quick Tools (`5×2` grid), and Emoji Picker.
-  - **Compact Live Typing Preview Box (`Khung xem trước gõ trực tiếp`)**: Auto-shown in landscape (and toggleable via Quick Tools `[⊞]` or Companion Settings: `Tự động ngang`, `Luôn bật`, `Tắt`) right above the top bar, displaying live composing/committed text with **Xóa**, **Chép**, and **Ẩn** actions and automatic masking on password fields.
+  - Preserves familiar phone **portrait** row positions, heights, `24.dp` top outer corners, `11.dp` squircle letter keys, `4.5.dp` / `8.dp` gaps, and crisp key contrast (`FIX-LANDSCAPE-UI-01` keeps portrait mode unchanged).
+  - **Responsive Landscape Keyboard Proportions (`FIX-LANDSCAPE-UI-01`)**: Disables Android's fullscreen extract takeover (`onEvaluateFullscreenMode() = false`) and adapts dynamically to landscape phone, foldable, and tablet dimensions:
+    - Caps total keyboard + toolbar budget at `42–54%` of landscape viewport height while guaranteeing usable minimum key heights (`>= 26.5.dp` phone, `>= 34.dp` tablet), proportionally scaled corner radii (`minOf(pref, keyHeight * 0.24)`), and unobstructed `A–L` / `Z–M` alignment.
+    - Centers key grids ergonomically (`<= 680.dp` on wide phones, `<= 760.dp` on tablets, `<= 440.dp` for `NUMERIC_PHONE`) to eliminate wide edge-to-edge "pancake" keys.
+    - Applies horizontal `navigationBars` + `displayCutout` safe insets in `InputMethodService` and `WindowInsets.safeDrawing` in Companion Settings.
+  - **Compact Landscape Toolbar & Live Preview**: Scales the top toolbar to `34.dp` (`28.dp` uniform icons, centered idle icon strip, compact `26.dp` suggestion chips) aligned horizontally with the `28.dp` landscape live typing preview bar and key grid, plus `10`-column phone / `12`-column tablet landscape Emoji Picker and `5`-column Quick Tools.
+  - **Responsive Companion Compose Settings**: Switches `Home`, `Appearance`, and `Toolbar Customizer` cleanly to a two-pane side-by-side preview + settings layout on wide landscape screens (`>= 680.dp`), while keeping single-column portrait screens unchanged.
+  - **Landscape-Only Live Typing Preview Box (`Khung xem trước gõ trực tiếp`)**: Auto-shown in **landscape** mode (`Tự động khi ngang` / `Tắt` in Settings or toggled per session via Quick Tools `[⊞]`) and strictly hidden in **portrait** mode, displaying live composing/committed text with **Xóa**, **Chép**, and **Ẩn** actions and automatic masking on password fields.
   - **Key Flicks (`Vuốt xuống phím`)**: Toggleable downward flick inside any key with a corner hint emits its secondary digit/symbol without interfering with horizontal/multi-key Swipe Typing.
   - **Return / Action Semantics**: Centered minimalist `>` icon on neutral modifier color for multiline newline entry, and iOS blue (`#0A84FF` / `#007AFF`) for explicit actions (`GO`, `SEARCH`, `SEND`, `NEXT`, `DONE`).
-- **Four Persisted Themes**: **Hệ thống** (`SYSTEM`, default on first launch), **Sáng** (`LIGHT`), **Tối** (`DARK`), and **Liquid** (frosted translucent surface with optional Android 12+ background blur, `1.dp` top-left specular rim highlight, and spring/glow press feedback).
-- **One-Handed & Floating Modes**:
-  - **Một tay**: Right-docked by default (`~78%` width) with a side handle rail (`←`/`→` swap, `⤢` expand).
+- **Three Persisted Themes & Floating Mode**:
+  - **Hệ thống** (`SYSTEM`, default on first launch), **Sáng** (`LIGHT`), and **Tối** (`DARK`).
   - **Bàn phím nổi**: Rounded movable card inside the IME window with drag handle bar and recenter control (no `SYSTEM_ALERT_WINDOW` permission required).
 - **OpenKey-Modeled Kotlin Vietnamese Telex/VNI Engine**:
   - Pure Kotlin phonotactic engine (`Onset + VowelCluster + Coda`) supporting `uơ`/`ươ` compound distinction (`huơ`, `thuở`, `quơ` vs. `thương`, `nước`, `người`, `rượu`), immediate and deferred coda modifiers (`toans` / `toasn` → `toán`, `tienge` + `s` → `tiếng`), modern/traditional tone placement (`hoà/hòa`), NFC normalization, repeated-key escapes, English collision guard (`dead`, `read`, `head`, `book`, `good`, `work`, `dark`), clean `finishComposingText()` underline removal, and atomic Backspace composing restoration.
 - **Fast Google Translate Handoff**:
-  - Compact `[⊞] -> Dịch` bar + Companion **Dịch nhanh** settings let you choose default source/target languages and tap **`Mở Google Dịch`** to launch the Google Translate app (`com.google.android.apps.translate`) or `translate.google.com` directly—with **no `INTERNET` permission** or heavy offline model packs inside the keyboard.
+  - Compact `[⊞] -> Dịch` (or pinned Translate icon) bar + Companion **Google Dịch** settings let you choose default source/target languages and tap **`Mở Google Dịch`** to launch the Google Translate app (`com.google.android.apps.translate`) or `translate.google.com` directly—with **no `INTERNET` permission** or heavy offline model packs inside the keyboard.
 - **Zero-Telemetry Privacy**: No Firebase, no analytics, no ads, `android:allowBackup="false"`, zero `Log.*` / `println` calls in `app/src/main`, and automatic restriction of suggestions/math/spell-check/learning/clipboard on password fields.
 
 ## 3. Screenshots
 > *Placeholder section — capture screenshots from a physical Android device or emulator after enabling IOS Keyboard.*
-- `[Placeholder: Chế độ Hệ thống / Sáng — Thanh Gboard & Hàng số 1–0]`
-- `[Placeholder: Bảng Công cụ nhanh [⊞] — Một tay, Nổi, Dịch, Bảng nhớ tạm]`
-- `[Placeholder: Chế độ Liquid — Bề mặt kính mờ & Viền sáng Specular]`
-- `[Placeholder: Vuốt xuống phím (Key Flick) & Thanh chuyển nhanh Google Dịch]`
-- `[Placeholder: Ứng dụng Cài đặt đồng hành (Tiếng Việt 100%)]`
+- `[Placeholder: Thanh công cụ icon Gboard (chế độ chờ) & Dải gợi ý khi gõ]`
+- `[Placeholder: Bảng Công cụ nhanh [⊞] dạng icon tròn & Hàng số 1–0]`
+- `[Placeholder: Chế độ xoay ngang (45–50% chiều cao) & Khung xem trước gõ trực tiếp]`
+- `[Placeholder: Tùy chỉnh thanh công cụ — Gắn, Xóa, Đổi vị trí icon (Tiếng Việt 100%)]`
+- `[Placeholder: Giao diện Hệ thống / Sáng / Tối & Thanh chuyển nhanh Google Dịch]`
 
 ## 4. Technology Stack
 - **Language**: Kotlin
@@ -51,7 +61,7 @@ All user-facing UI across both the IME keyboard and the Companion Settings app i
 
 ## 5. Build & Verification Commands
 ```bash
-# Run all unit, migration, and Robolectric tests (32 tests)
+# Run all unit, migration, and Robolectric tests (36 tests)
 gradle :app:testDebugUnitTest
 
 # Run Android Lint
@@ -65,7 +75,7 @@ Install `app/build/outputs/apk/debug/app-debug.apk` onto an Android 8.0+ device 
 ## 6. Vietnamese Telex / VNI & Theme Guide
 - **Telex (Default)**: `aa → â`, `aw → ă`, `ee → ê`, `oo → ô`, `ow → ơ`, `uw → ư`, `dd → đ`; tones: `s` (sắc), `f` (huyền), `r` (hỏi), `x` (ngã), `j` (nặng), `z` (remove tone). Supports both immediate vowel pairs and deferred modifiers after valid codas (`toans` / `toasn` → `toán`, `tienges` → `tiếng`, `nguoiiwf` → `người`). Repeat modifier key to escape (`aaa → aa`, `oww → ow`, `tiengee → tienge`).
 - **VNI**: `1` (sắc), `2` (huyền), `3` (hỏi), `4` (ngã), `5` (nặng), `6` (`â/ê/ô`), `7` (`ơ/ư`), `8` (`ă`), `9` (`đ`), `0` (remove tone).
-- **Theme Switcher**: Switch across **Hệ thống**, **Sáng**, **Tối**, and **Liquid** from **Giao diện** inside the `[⊞]` Quick-Tools drawer or in **Giao diện & Bố cục** inside Companion Settings.
+- **Theme Switcher**: Switch across **Hệ thống**, **Sáng**, and **Tối** from **Giao diện** inside the `[⊞]` Quick-Tools drawer, the pinned toolbar icon, or in **Giao diện & Bố cục** inside Companion Settings.
 
 ## 7. Clipboard, Swipe, Speech & Translation Limitations
 - **Clipboard Access & Retention**: On Android 10+, background clipboard reads are restricted by the OS when the app lacks focus; IOS Keyboard captures copied text only when its IME window starts on a non-sensitive field. It does **not** claim universal OTP detection. Turning off **Lịch sử bảng nhớ tạm** in Settings immediately purges **all** stored clips, including pinned items.
@@ -76,10 +86,10 @@ Install `app/build/outputs/apk/debug/app-debug.apk` onto an Android 8.0+ device 
 ## 8. Performance Benchmarks & Methodology
 - **JVM Engine Throughput Benchmark** (`VietnameseEngineAndSmartTest.jvm benchmark rapid typing and continuous backspace throughput`):
   - **Measured**: `2,000` full Vietnamese compose (`nguoiiwf`) + Backspace teardown cycles completed in **`203.99 ms`** (`heapDelta = 12,800 KB` measured via `System.nanoTime()` and `Runtime.getRuntime()` delta after warmup and `System.gc()`).
-- **Physical Device Touch-to-Render Latency**: **NOT VERIFIED** in this headless container (requires `FrameMetrics` / `Systrace` / high-speed touch instrumentation on physical Android hardware). No sub-frame latency claim is made without physical-device measurement.
+- **Physical Device Touch-to-Render Latency & Live Emulator Screenshots**: **NOT VERIFIED** in this headless container (requires `FrameMetrics` / `Systrace` / physical Android device capture for visual rendering verification). Landscape view sizing, centered grid bounds, and cutout/navigation inset handling are verified via Robolectric unit/layout tests.
 
 ## 9. Privacy, Permissions & Licenses
-- See [PRIVACY.md](PRIVACY.md) and [AUDIT_REPORT.md](AUDIT_REPORT.md) for privacy details and the 10-point Acceptance Criteria Verification Matrix.
+- See [PRIVACY.md](PRIVACY.md) and [AUDIT_REPORT.md](AUDIT_REPORT.md) for privacy details and the Acceptance Criteria Verification Matrix.
 - `android.permission.VIBRATE`: Optional haptic keypress feedback.
 - `android.permission.RECORD_AUDIO`: Requested dynamically when enabling/using **Nhập liệu bằng giọng nói** via Android `SpeechRecognizer`.
 - Licensed under the **MIT License** — see [LICENSE](LICENSE).

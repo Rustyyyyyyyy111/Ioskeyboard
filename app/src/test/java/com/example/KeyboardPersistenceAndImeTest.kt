@@ -19,9 +19,9 @@ import com.example.data.db.KeyboardDatabase
 import com.example.data.db.QuickTextSnippet
 import com.example.data.prefs.ClipboardExpiration
 import com.example.data.prefs.LivePreviewMode
-import com.example.data.prefs.OneHandedMode
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.prefs.ThemeMode
+import com.example.data.prefs.ToolbarTool
 import com.example.data.prefs.VietnameseMethod
 import com.example.engine.api.KeyCoordinate
 import com.example.engine.api.SwipePoint
@@ -29,6 +29,11 @@ import com.example.engine.impl.MathEvalResult
 import com.example.ime.IosInputMethodService
 import android.view.MotionEvent
 import android.view.View
+import android.widget.LinearLayout
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.example.ime.view.EmojiPickerView
 import com.example.ime.view.IosKeyboardView
 import com.example.ime.view.LivePreviewBarView
 import com.example.ime.view.QuickToolItem
@@ -147,28 +152,35 @@ class KeyboardPersistenceAndImeTest {
     }
 
     @Test
-    fun `datastore preferences persist all 4 theme modes and new layout defaults`() = runTest {
+    fun `datastore preferences persist 3 theme modes toolbar custom icons and legacy migration`() = runTest {
         val tempFile = File.createTempFile("test_prefs", ".preferences_pb").apply { delete() }
         val dataStore = PreferenceDataStoreFactory.create(produceFile = { tempFile })
         val prefsRepo = PreferencesRepository(dataStore)
 
-        // Default launch state: SYSTEM theme + number row enabled
+        // Default launch state: SYSTEM theme + number row enabled + 4 default Gboard icons
         val initial = prefsRepo.preferencesFlow.first()
         assertEquals(ThemeMode.SYSTEM, initial.themeMode)
+        assertEquals(3, ThemeMode.entries.size)
         assertTrue(initial.showNumberRow)
         assertTrue(initial.showKeyHints)
-        assertEquals(OneHandedMode.OFF, initial.oneHandedMode)
         assertFalse(initial.floatingMode)
+        assertEquals(LivePreviewMode.AUTO_LANDSCAPE, initial.livePreviewMode)
+        assertEquals(ToolbarTool.DEFAULT_PINNED, initial.pinnedToolbarTools)
+
+        // Legacy LIQUID theme & ALWAYS preview mode migrate cleanly without crashing
+        dataStore.edit { prefs ->
+            prefs[stringPreferencesKey("theme_mode")] = "LIQUID"
+            prefs[stringPreferencesKey("live_preview_mode")] = "ALWAYS"
+        }
+        val migrated = prefsRepo.preferencesFlow.first()
+        assertEquals(ThemeMode.SYSTEM, migrated.themeMode)
+        assertEquals(LivePreviewMode.AUTO_LANDSCAPE, migrated.livePreviewMode)
 
         prefsRepo.setThemeMode(ThemeMode.DARK)
         assertEquals(ThemeMode.DARK, prefsRepo.preferencesFlow.first().themeMode)
 
-        prefsRepo.setThemeMode(ThemeMode.LIQUID)
-        assertEquals(ThemeMode.LIQUID, prefsRepo.preferencesFlow.first().themeMode)
-
         prefsRepo.setThemeMode(ThemeMode.LIGHT)
         prefsRepo.setVietnameseMethod(VietnameseMethod.VNI)
-        prefsRepo.setOneHandedMode(OneHandedMode.RIGHT)
         prefsRepo.setShowNumberRow(false)
         prefsRepo.setEnableKeyFlicks(false)
         prefsRepo.setMathResultsEnabled(false)
@@ -180,11 +192,11 @@ class KeyboardPersistenceAndImeTest {
         prefsRepo.setDirectTranslateEnabled(false)
         prefsRepo.setHapticIntensity(0.85f)
         prefsRepo.setClipboardExpiration(ClipboardExpiration.THIRTY_DAYS)
+        prefsRepo.setLivePreviewMode(LivePreviewMode.OFF)
 
         val loaded = prefsRepo.preferencesFlow.first()
         assertEquals(ThemeMode.LIGHT, loaded.themeMode)
         assertEquals(VietnameseMethod.VNI, loaded.vietnameseMethod)
-        assertEquals(OneHandedMode.RIGHT, loaded.oneHandedMode)
         assertFalse(loaded.showNumberRow)
         assertFalse(loaded.enableKeyFlicks)
         assertFalse(loaded.mathResultsEnabled)
@@ -196,12 +208,33 @@ class KeyboardPersistenceAndImeTest {
         assertFalse(loaded.directTranslateEnabled)
         assertEquals(0.85f, loaded.hapticIntensity, 0.01f)
         assertEquals(ClipboardExpiration.THIRTY_DAYS, loaded.clipboardExpiration)
-        assertEquals(LivePreviewMode.AUTO_LANDSCAPE, initial.livePreviewMode)
+        assertEquals(LivePreviewMode.OFF, loaded.livePreviewMode)
 
-        prefsRepo.setLivePreviewMode(LivePreviewMode.ALWAYS)
-        assertEquals(LivePreviewMode.ALWAYS, prefsRepo.preferencesFlow.first().livePreviewMode)
-        prefsRepo.setLivePreviewMode(LivePreviewMode.OFF)
-        assertEquals(LivePreviewMode.OFF, prefsRepo.preferencesFlow.first().livePreviewMode)
+        // Toolbar icon customizer: 4-slot cap, remove, attach, move up/down, and reset
+        prefsRepo.attachToolbarTool(ToolbarTool.QUICK_TEXT) // ignored because 4/4 full
+        assertEquals(ToolbarTool.DEFAULT_PINNED, prefsRepo.preferencesFlow.first().pinnedToolbarTools)
+
+        prefsRepo.removeToolbarTool(ToolbarTool.THEME)
+        prefsRepo.attachToolbarTool(ToolbarTool.QUICK_TEXT)
+        assertEquals(
+            listOf(ToolbarTool.CLIPBOARD, ToolbarTool.TRANSLATE, ToolbarTool.LANGUAGE, ToolbarTool.QUICK_TEXT),
+            prefsRepo.preferencesFlow.first().pinnedToolbarTools
+        )
+
+        prefsRepo.moveToolbarTool(ToolbarTool.QUICK_TEXT, -1)
+        assertEquals(
+            listOf(ToolbarTool.CLIPBOARD, ToolbarTool.TRANSLATE, ToolbarTool.QUICK_TEXT, ToolbarTool.LANGUAGE),
+            prefsRepo.preferencesFlow.first().pinnedToolbarTools
+        )
+
+        prefsRepo.moveToolbarTool(ToolbarTool.CLIPBOARD, -1) // boundary check (index 0 up ignored)
+        assertEquals(
+            listOf(ToolbarTool.CLIPBOARD, ToolbarTool.TRANSLATE, ToolbarTool.QUICK_TEXT, ToolbarTool.LANGUAGE),
+            prefsRepo.preferencesFlow.first().pinnedToolbarTools
+        )
+
+        prefsRepo.resetToolbarTools()
+        assertEquals(ToolbarTool.DEFAULT_PINNED, prefsRepo.preferencesFlow.first().pinnedToolbarTools)
         tempFile.delete()
     }
 
@@ -626,8 +659,7 @@ class KeyboardPersistenceAndImeTest {
         tListener.onVoiceCancelClicked()
         assertEquals(ToolbarTab.SUGGESTIONS, tabField.get(service))
 
-        // Quick tools theme cycle runs safely across all 4 ThemeModes
-        tListener.onQuickToolSelected(QuickToolItem.ONE_HANDED)
+        // Quick tools toggles & 3-theme cycle run safely
         tListener.onQuickToolSelected(QuickToolItem.FLOATING)
         tListener.onQuickToolSelected(QuickToolItem.NUMBER_ROW)
         tListener.onQuickToolSelected(QuickToolItem.THEME)
@@ -687,18 +719,37 @@ class KeyboardPersistenceAndImeTest {
             landscapeKbd.measuredHeight < portraitKbd.measuredHeight
         )
 
-        // Simulate landscape configuration on service -> LivePreviewBarView becomes visible automatically
+        val previewField = IosInputMethodService::class.java.getDeclaredField("livePreviewBarView").apply {
+            isAccessible = true
+        }
+        val previewBar = previewField.get(service) as LivePreviewBarView
+
+        // Portrait mode NEVER shows live typing preview bar
         val origOrientation = service.resources.configuration.orientation
+        service.resources.configuration.orientation = Configuration.ORIENTATION_PORTRAIT
+        try {
+            val info = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+            service.onStartInput(info, false)
+            service.onStartInputView(info, false)
+            assertEquals(View.GONE, previewBar.visibility)
+
+            val toolbarListenerField = IosInputMethodService::class.java.getDeclaredField("toolbarListener").apply {
+                isAccessible = true
+            }
+            val tListener = toolbarListenerField.get(service) as TopToolbarView.Listener
+            tListener.onQuickToolSelected(QuickToolItem.LIVE_PREVIEW)
+            assertEquals(View.GONE, previewBar.visibility)
+        } finally {
+            service.resources.configuration.orientation = origOrientation
+        }
+
+        // Simulate landscape configuration on service -> LivePreviewBarView becomes visible automatically
         service.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE
         try {
             val info = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
             service.onStartInput(info, false)
             service.onStartInputView(info, false)
 
-            val previewField = IosInputMethodService::class.java.getDeclaredField("livePreviewBarView").apply {
-                isAccessible = true
-            }
-            val previewBar = previewField.get(service) as LivePreviewBarView
             assertEquals(View.VISIBLE, previewBar.visibility)
 
             val editText = android.widget.EditText(context)
@@ -739,6 +790,365 @@ class KeyboardPersistenceAndImeTest {
             val tListener = toolbarListenerField.get(service) as TopToolbarView.Listener
             tListener.onQuickToolSelected(QuickToolItem.LIVE_PREVIEW)
             assertEquals(View.VISIBLE, previewBar.visibility)
+        } finally {
+            service.resources.configuration.orientation = origOrientation
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun `top toolbar renders dynamic custom icons when idle and switches to suggestions when typing`() {
+        val toolbar = TopToolbarView(context)
+        val clickedTools = mutableListOf<ToolbarTool>()
+        toolbar.listener = object : TopToolbarView.Listener {
+            override fun onToggleQuickToolsGrid() = Unit
+            override fun onCloseExpandedPanel() = Unit
+            override fun onQuickToolSelected(item: ToolbarTool) { clickedTools.add(item) }
+            override fun onVoiceMicClicked() = Unit
+            override fun onVoiceCancelClicked() = Unit
+            override fun onVoiceDoneClicked() = Unit
+            override fun onVoiceRequestPermissionClicked() = Unit
+            override fun onVoiceSwitchImeClicked() = Unit
+            override fun onSuggestionClicked(candidate: com.example.engine.api.SuggestionCandidate) = Unit
+            override fun onMathResultClicked(result: MathEvalResult) = Unit
+            override fun onInlineTargetChanged(target: com.example.ime.view.InlineInputTarget) = Unit
+            override fun onClipboardInsert(entry: com.example.data.db.ClipboardEntry) = Unit
+            override fun onClipboardPinToggle(entry: com.example.data.db.ClipboardEntry) = Unit
+            override fun onClipboardDelete(entry: com.example.data.db.ClipboardEntry) = Unit
+            override fun onClipboardClearUnpinned() = Unit
+            override fun onTranslateSwapLanguages() = Unit
+            override fun onTranslateCycleSource() = Unit
+            override fun onTranslateCycleTarget() = Unit
+            override fun onTranslatePasteClicked() = Unit
+            override fun onTranslateRunClicked() = Unit
+            override fun onEditToolAction(action: com.example.ime.view.EditToolAction) = Unit
+            override fun onQuickTextInsert(snippet: QuickTextSnippet) = Unit
+            override fun onOpenSettings() = Unit
+        }
+
+        val customOrder = listOf(ToolbarTool.QUICK_TEXT, ToolbarTool.EDIT_TOOLS, ToolbarTool.NUMBER_ROW)
+        toolbar.updateState(
+            modeTheme = ThemeMode.LIGHT,
+            isHostNight = false,
+            collapsed = false,
+            tab = ToolbarTab.SUGGESTIONS,
+            inlineTarget = com.example.ime.view.InlineInputTarget.NONE,
+            sensitiveField = false,
+            voiceEnabled = true,
+            translateEnabled = true,
+            numberRowVisible = true,
+            floating = false,
+            method = VietnameseMethod.TELEX,
+            suggestions = listOf(com.example.engine.api.SuggestionCandidate("chào")),
+            mathResult = null,
+            spellCheckHint = null,
+            clipboardItems = emptyList(),
+            clipboardQuery = "",
+            quickTexts = emptyList(),
+            quickTextQuery = "",
+            sourceLangName = "Tiếng Việt",
+            targetLangName = "Tiếng Anh",
+            translateInput = "",
+            translateOutput = "",
+            translateError = null,
+            voiceState = VoiceUiState(),
+            isTypingActive = false,
+            pinnedTools = customOrder
+        )
+
+        val quickTextIcon = toolbar.findViewWithTag<View>("toolbar_icon_${ToolbarTool.QUICK_TEXT.name}")
+        val editToolsIcon = toolbar.findViewWithTag<View>("toolbar_icon_${ToolbarTool.EDIT_TOOLS.name}")
+        assertNotNull(quickTextIcon)
+        assertNotNull(editToolsIcon)
+        assertEquals(null, toolbar.findViewWithTag<View>("toolbar_icon_${ToolbarTool.CLIPBOARD.name}"))
+
+        quickTextIcon.performClick()
+        assertEquals(listOf(ToolbarTool.QUICK_TEXT), clickedTools)
+
+        // When typing becomes active, suggestion chips replace the idle icon strip
+        toolbar.updateState(
+            modeTheme = ThemeMode.LIGHT,
+            isHostNight = false,
+            collapsed = false,
+            tab = ToolbarTab.SUGGESTIONS,
+            inlineTarget = com.example.ime.view.InlineInputTarget.NONE,
+            sensitiveField = false,
+            voiceEnabled = true,
+            translateEnabled = true,
+            numberRowVisible = true,
+            floating = false,
+            method = VietnameseMethod.TELEX,
+            suggestions = listOf(com.example.engine.api.SuggestionCandidate("xin")),
+            mathResult = null,
+            spellCheckHint = null,
+            clipboardItems = emptyList(),
+            clipboardQuery = "",
+            quickTexts = emptyList(),
+            quickTextQuery = "",
+            sourceLangName = "Tiếng Việt",
+            targetLangName = "Tiếng Anh",
+            translateInput = "",
+            translateOutput = "",
+            translateError = null,
+            voiceState = VoiceUiState(),
+            isTypingActive = true,
+            pinnedTools = customOrder
+        )
+        assertEquals(null, toolbar.findViewWithTag<View>("toolbar_icon_${ToolbarTool.QUICK_TEXT.name}"))
+    }
+
+    @Test
+    fun `portrait keyboard and chrome metrics remain unchanged for regression safety`() {
+        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val portraitKbd5 = IosKeyboardView(context)
+        portraitKbd5.updateState(
+            prefs = com.example.data.prefs.KeyboardPreferences(showNumberRow = true),
+            modeTheme = ThemeMode.SYSTEM,
+            isHostNight = false,
+            mode = com.example.ime.layout.KeyboardLayoutMode.QWERTY,
+            hint = com.example.ime.layout.FieldLayoutHint.STANDARD,
+            shift = com.example.ime.layout.ShiftState.OFF,
+            actionText = "Xuống dòng",
+            blueAction = false,
+            spaceText = "Việt",
+            isLandscape = false,
+            reservedChromeDp = 40f
+        )
+        portraitKbd5.measure(
+            View.MeasureSpec.makeMeasureSpec((360 * density).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((800 * density).toInt(), View.MeasureSpec.AT_MOST)
+        )
+        assertEquals((240f * density).toInt(), portraitKbd5.measuredHeight)
+
+        val portraitKbd4 = IosKeyboardView(context)
+        portraitKbd4.updateState(
+            prefs = com.example.data.prefs.KeyboardPreferences(showNumberRow = false),
+            modeTheme = ThemeMode.SYSTEM,
+            isHostNight = false,
+            mode = com.example.ime.layout.KeyboardLayoutMode.QWERTY,
+            hint = com.example.ime.layout.FieldLayoutHint.STANDARD,
+            shift = com.example.ime.layout.ShiftState.OFF,
+            actionText = "Xuống dòng",
+            blueAction = false,
+            spaceText = "Việt",
+            isLandscape = false,
+            reservedChromeDp = 40f
+        )
+        portraitKbd4.measure(
+            View.MeasureSpec.makeMeasureSpec((360 * density).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((800 * density).toInt(), View.MeasureSpec.AT_MOST)
+        )
+        assertEquals((224f * density).toInt(), portraitKbd4.measuredHeight)
+
+        val toolbar = TopToolbarView(context)
+        val headerBarField = TopToolbarView::class.java.getDeclaredField("headerBar").apply { isAccessible = true }
+        val headerBar = headerBarField.get(toolbar) as LinearLayout
+        assertEquals((40f * density).toInt(), headerBar.layoutParams.height)
+
+        val previewBar = LivePreviewBarView(context)
+        val previewRow = previewBar.getChildAt(0) as LinearLayout
+        assertEquals((34f * density).toInt(), previewRow.layoutParams.height)
+
+        val emojiPicker = EmojiPickerView(context)
+        assertEquals((250f * density).toInt(), emojiPicker.layoutParams.height)
+    }
+
+    @Test
+    fun `landscape phone and tablet keyboards stay balanced centered and avoid compressed pancake keys`() {
+        val phoneCfg = Configuration(context.resources.configuration).apply {
+            orientation = Configuration.ORIENTATION_LANDSCAPE
+            screenWidthDp = 800
+            screenHeightDp = 360
+        }
+        val phoneCtx = context.createConfigurationContext(phoneCfg)
+        val phoneDensity = phoneCtx.resources.displayMetrics.density.coerceAtLeast(1f)
+
+        val phoneKbd = IosKeyboardView(phoneCtx)
+        phoneKbd.updateState(
+            prefs = com.example.data.prefs.KeyboardPreferences(showNumberRow = true),
+            modeTheme = ThemeMode.LIGHT,
+            isHostNight = false,
+            mode = com.example.ime.layout.KeyboardLayoutMode.QWERTY,
+            hint = com.example.ime.layout.FieldLayoutHint.STANDARD,
+            shift = com.example.ime.layout.ShiftState.OFF,
+            actionText = "Xuống dòng",
+            blueAction = false,
+            spaceText = "Việt",
+            isLandscape = true,
+            reservedChromeDp = 62f
+        )
+        val phoneW = (800f * phoneDensity).toInt()
+        phoneKbd.measure(
+            View.MeasureSpec.makeMeasureSpec(phoneW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((360f * phoneDensity).toInt(), View.MeasureSpec.AT_MOST)
+        )
+        phoneKbd.layout(0, 0, phoneKbd.measuredWidth, phoneKbd.measuredHeight)
+
+        val phoneHeightDp = phoneKbd.measuredHeight / phoneDensity
+        assertTrue("Phone landscape keyboard height ($phoneHeightDp dp) should stay compact", phoneHeightDp in 148f..198f)
+
+        val keyBoxesField = IosKeyboardView::class.java.getDeclaredField("keyBoxes").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val phoneBoxes = keyBoxesField.get(phoneKbd) as List<Any>
+        assertTrue(phoneBoxes.isNotEmpty())
+        val firstBox = phoneBoxes.first()
+        val rectField = firstBox.javaClass.getDeclaredField("rect").apply { isAccessible = true }
+        val rects = phoneBoxes.map { rectField.get(it) as android.graphics.RectF }
+        val minKeyHeightDp = rects.minOf { it.height() } / phoneDensity
+        assertTrue("Phone landscape keys must remain >= 26dp tall (was $minKeyHeightDp dp)", minKeyHeightDp >= 26f)
+
+        val gridSpanDp = (rects.maxOf { it.right } - rects.minOf { it.left }) / phoneDensity
+        assertTrue("Phone landscape key grid must be ergonomically bounded <= 685dp (was $gridSpanDp dp)", gridSpanDp <= 685f)
+        assertTrue("Phone landscape key grid must be horizontally centered", rects.minOf { it.left } / phoneDensity >= 50f)
+
+        // Numeric keypad stays compact instead of stretching edge-to-edge on landscape
+        phoneKbd.updateState(
+            prefs = com.example.data.prefs.KeyboardPreferences(showNumberRow = false),
+            modeTheme = ThemeMode.LIGHT,
+            isHostNight = false,
+            mode = com.example.ime.layout.KeyboardLayoutMode.NUMERIC_PHONE,
+            hint = com.example.ime.layout.FieldLayoutHint.PHONE,
+            shift = com.example.ime.layout.ShiftState.OFF,
+            actionText = "Xong",
+            blueAction = true,
+            spaceText = "Việt",
+            isLandscape = true,
+            reservedChromeDp = 62f
+        )
+        phoneKbd.measure(
+            View.MeasureSpec.makeMeasureSpec(phoneW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((360f * phoneDensity).toInt(), View.MeasureSpec.AT_MOST)
+        )
+        phoneKbd.layout(0, 0, phoneKbd.measuredWidth, phoneKbd.measuredHeight)
+        @Suppress("UNCHECKED_CAST")
+        val numericRects = (keyBoxesField.get(phoneKbd) as List<Any>).map { rectField.get(it) as android.graphics.RectF }
+        val numericSpanDp = (numericRects.maxOf { it.right } - numericRects.minOf { it.left }) / phoneDensity
+        assertTrue("Numeric phone keypad in landscape should be <= 445dp wide (was $numericSpanDp dp)", numericSpanDp <= 445f)
+
+        // Tablet landscape (1280x800dp)
+        val tabletCfg = Configuration(context.resources.configuration).apply {
+            orientation = Configuration.ORIENTATION_LANDSCAPE
+            screenWidthDp = 1280
+            screenHeightDp = 800
+        }
+        val tabletCtx = context.createConfigurationContext(tabletCfg)
+        val tabletDensity = tabletCtx.resources.displayMetrics.density.coerceAtLeast(1f)
+        val tabletKbd = IosKeyboardView(tabletCtx)
+        tabletKbd.updateState(
+            prefs = com.example.data.prefs.KeyboardPreferences(showNumberRow = true),
+            modeTheme = ThemeMode.DARK,
+            isHostNight = true,
+            mode = com.example.ime.layout.KeyboardLayoutMode.QWERTY,
+            hint = com.example.ime.layout.FieldLayoutHint.STANDARD,
+            shift = com.example.ime.layout.ShiftState.OFF,
+            actionText = "Xuống dòng",
+            blueAction = false,
+            spaceText = "Việt",
+            isLandscape = true,
+            reservedChromeDp = 62f
+        )
+        tabletKbd.measure(
+            View.MeasureSpec.makeMeasureSpec((1280f * tabletDensity).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((800f * tabletDensity).toInt(), View.MeasureSpec.AT_MOST)
+        )
+        tabletKbd.layout(0, 0, tabletKbd.measuredWidth, tabletKbd.measuredHeight)
+        val tabletHeightDp = tabletKbd.measuredHeight / tabletDensity
+        assertTrue("Tablet landscape keyboard height ($tabletHeightDp dp) must stay <= 42% viewport", tabletHeightDp <= 336f)
+        @Suppress("UNCHECKED_CAST")
+        val tabletRects = (keyBoxesField.get(tabletKbd) as List<Any>).map { rectField.get(it) as android.graphics.RectF }
+        val tabletKeyHeightDp = tabletRects.minOf { it.height() } / tabletDensity
+        val tabletGridSpanDp = (tabletRects.maxOf { it.right } - tabletRects.minOf { it.left }) / tabletDensity
+        assertTrue("Tablet keys must stay >= 34dp tall (was $tabletKeyHeightDp dp)", tabletKeyHeightDp >= 34f)
+        assertTrue("Tablet key grid must stay bounded <= 765dp (was $tabletGridSpanDp dp)", tabletGridSpanDp <= 765f)
+
+        // Landscape Toolbar (34dp) & LivePreviewBar (28dp) & EmojiPicker (10 cols phone / 12 cols tablet)
+        val toolbar = TopToolbarView(phoneCtx)
+        toolbar.updateState(
+            modeTheme = ThemeMode.LIGHT,
+            isHostNight = false,
+            collapsed = false,
+            tab = ToolbarTab.SUGGESTIONS,
+            inlineTarget = com.example.ime.view.InlineInputTarget.NONE,
+            sensitiveField = false,
+            voiceEnabled = true,
+            translateEnabled = true,
+            numberRowVisible = true,
+            floating = false,
+            method = VietnameseMethod.TELEX,
+            suggestions = emptyList(),
+            mathResult = null,
+            spellCheckHint = null,
+            clipboardItems = emptyList(),
+            clipboardQuery = "",
+            quickTexts = emptyList(),
+            quickTextQuery = "",
+            sourceLangName = "Tiếng Việt",
+            targetLangName = "Tiếng Anh",
+            translateInput = "",
+            translateOutput = "",
+            translateError = null,
+            voiceState = VoiceUiState(),
+            landscape = true
+        )
+        toolbar.measure(
+            View.MeasureSpec.makeMeasureSpec(phoneW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((200f * phoneDensity).toInt(), View.MeasureSpec.AT_MOST)
+        )
+        toolbar.layout(0, 0, toolbar.measuredWidth, toolbar.measuredHeight)
+        val headerBarField = TopToolbarView::class.java.getDeclaredField("headerBar").apply { isAccessible = true }
+        val headerBar = headerBarField.get(toolbar) as LinearLayout
+        assertEquals((34f * phoneDensity).toInt(), headerBar.layoutParams.height)
+        assertTrue("Landscape toolbar chrome aligns horizontally with centered key grid", headerBar.paddingLeft >= (50f * phoneDensity).toInt())
+
+        val previewBar = LivePreviewBarView(phoneCtx)
+        previewBar.updateState(
+            modeTheme = ThemeMode.LIGHT,
+            isHostNight = false,
+            landscape = true,
+            text = "xin chào",
+            composing = "chào",
+            sensitive = false,
+            copied = false
+        )
+        val previewRow = previewBar.getChildAt(0) as LinearLayout
+        assertEquals((28f * phoneDensity).toInt(), previewRow.layoutParams.height)
+
+        val phoneEmoji = EmojiPickerView(phoneCtx)
+        phoneEmoji.updateState(ThemeMode.LIGHT, false, emptyList(), emptyList(), landscape = true)
+        val gridField = EmojiPickerView::class.java.getDeclaredField("gridContainer").apply { isAccessible = true }
+        val phoneEmojiFirstRow = (gridField.get(phoneEmoji) as LinearLayout).getChildAt(0) as LinearLayout
+        assertEquals(10, phoneEmojiFirstRow.childCount)
+
+        val tabletEmoji = EmojiPickerView(tabletCtx)
+        tabletEmoji.updateState(ThemeMode.LIGHT, false, emptyList(), emptyList(), landscape = true)
+        val tabletEmojiFirstRow = (gridField.get(tabletEmoji) as LinearLayout).getChildAt(0) as LinearLayout
+        assertEquals(12, tabletEmojiFirstRow.childCount)
+    }
+
+    @Test
+    fun `landscape ime root applies horizontal navigation and cutout safe insets while portrait keeps zero side padding`() {
+        val controller = Robolectric.buildService(IosInputMethodService::class.java).create()
+        val service = controller.get()
+        val root = service.onCreateInputView()
+
+        val testInsets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 48, 24))
+            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(36, 0, 0, 0))
+            .build()
+
+        val origOrientation = service.resources.configuration.orientation
+        try {
+            service.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE
+            ViewCompat.dispatchApplyWindowInsets(root, testInsets)
+            assertEquals(36, root.paddingLeft)
+            assertEquals(48, root.paddingRight)
+            assertEquals(24, root.paddingBottom)
+
+            service.resources.configuration.orientation = Configuration.ORIENTATION_PORTRAIT
+            ViewCompat.dispatchApplyWindowInsets(root, testInsets)
+            assertEquals(0, root.paddingLeft)
+            assertEquals(0, root.paddingRight)
+            assertEquals(24, root.paddingBottom)
         } finally {
             service.resources.configuration.orientation = origOrientation
             controller.destroy()

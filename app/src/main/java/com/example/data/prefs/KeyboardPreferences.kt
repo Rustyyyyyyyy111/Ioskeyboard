@@ -19,14 +19,7 @@ val Context.keyboardDataStore: DataStore<Preferences> by preferencesDataStore(na
 enum class ThemeMode {
     SYSTEM,
     LIGHT,
-    DARK,
-    LIQUID
-}
-
-enum class OneHandedMode {
-    OFF,
-    RIGHT,
-    LEFT
+    DARK
 }
 
 enum class VietnameseMethod {
@@ -45,8 +38,32 @@ enum class ClipboardExpiration(val label: String, val durationMs: Long?) {
 
 enum class LivePreviewMode {
     AUTO_LANDSCAPE,
-    ALWAYS,
     OFF
+}
+
+enum class ToolbarTool(
+    val label: String,
+    val description: String
+) {
+    CLIPBOARD("Bảng nhớ tạm", "Mở nhanh nội dung đã sao chép và mục đã ghim"),
+    TRANSLATE("Dịch", "Mở thanh chuyển nhanh sang Google Dịch"),
+    EDIT_TOOLS("Chỉnh sửa", "Chọn hết, chép, cắt, dán và hoàn tác"),
+    QUICK_TEXT("Văn bản nhanh", "Chèn nhanh mẫu câu và ghi chú đã lưu"),
+    LANGUAGE("Ngôn ngữ", "Chuyển nhanh giữa Telex, VNI và Tiếng Anh"),
+    THEME("Giao diện", "Chuyển nhanh giữa Hệ thống, Sáng và Tối"),
+    NUMBER_ROW("Hàng số", "Bật hoặc tắt dãy số 1–0 trên bàn phím"),
+    FLOATING("Nổi", "Bật hoặc tắt chế độ bàn phím nổi di chuyển được"),
+    LIVE_PREVIEW("Xem trước gõ", "Bật hoặc tắt khung xem trước khi xoay ngang");
+
+    companion object {
+        const val MAX_PINNED_COUNT = 4
+        val DEFAULT_PINNED: List<ToolbarTool> = listOf(
+            CLIPBOARD,
+            TRANSLATE,
+            LANGUAGE,
+            THEME
+        )
+    }
 }
 
 data class KeyboardPreferences(
@@ -59,7 +76,6 @@ data class KeyboardPreferences(
     val showNumberRow: Boolean = true,
     val showKeyHints: Boolean = true,
     val enableKeyFlicks: Boolean = true,
-    val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val floatingMode: Boolean = false,
     val floatingOffsetX: Float = 0f,
     val floatingOffsetY: Float = 0f,
@@ -86,7 +102,8 @@ data class KeyboardPreferences(
     val personalizedLearningEnabled: Boolean = true,
     val translationSourceLang: String = "vi",
     val translationTargetLang: String = "en",
-    val livePreviewMode: LivePreviewMode = LivePreviewMode.AUTO_LANDSCAPE
+    val livePreviewMode: LivePreviewMode = LivePreviewMode.AUTO_LANDSCAPE,
+    val pinnedToolbarTools: List<ToolbarTool> = ToolbarTool.DEFAULT_PINNED
 )
 
 class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
@@ -101,7 +118,6 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val SHOW_KEY_HINTS = booleanPreferencesKey("show_key_hints")
         val ENABLE_KEY_FLICKS = booleanPreferencesKey("enable_key_flicks")
-        val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
         val FLOATING_MODE = booleanPreferencesKey("floating_mode")
         val FLOATING_OFFSET_X = floatPreferencesKey("floating_offset_x")
         val FLOATING_OFFSET_Y = floatPreferencesKey("floating_offset_y")
@@ -129,6 +145,7 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val TRANSLATION_SOURCE = stringPreferencesKey("translation_source")
         val TRANSLATION_TARGET = stringPreferencesKey("translation_target")
         val LIVE_PREVIEW_MODE = stringPreferencesKey("live_preview_mode")
+        val PINNED_TOOLBAR_TOOLS = stringPreferencesKey("pinned_toolbar_tools")
     }
 
     val preferencesFlow: Flow<KeyboardPreferences> = dataStore.data
@@ -144,13 +161,31 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
             val resolvedTheme = when (rawTheme) {
                 "DARK" -> ThemeMode.DARK
                 "LIGHT" -> ThemeMode.LIGHT
-                "LIQUID" -> ThemeMode.LIQUID
-                "SYSTEM" -> ThemeMode.SYSTEM
                 else -> ThemeMode.SYSTEM
             }
-            val oneHanded = prefs[Keys.ONE_HANDED_MODE]?.let {
-                runCatching { OneHandedMode.valueOf(it) }.getOrNull()
-            } ?: OneHandedMode.OFF
+
+            val resolvedLivePreview = when (prefs[Keys.LIVE_PREVIEW_MODE]) {
+                "OFF" -> LivePreviewMode.OFF
+                else -> LivePreviewMode.AUTO_LANDSCAPE
+            }
+
+            val pinnedTools = if (prefs.contains(Keys.PINNED_TOOLBAR_TOOLS)) {
+                prefs[Keys.PINNED_TOOLBAR_TOOLS]
+                    .orEmpty()
+                    .split(',')
+                    .mapNotNull { token ->
+                        val trimmed = token.trim()
+                        if (trimmed.isEmpty()) {
+                            null
+                        } else {
+                            runCatching { ToolbarTool.valueOf(trimmed) }.getOrNull()
+                        }
+                    }
+                    .distinct()
+                    .take(ToolbarTool.MAX_PINNED_COUNT)
+            } else {
+                ToolbarTool.DEFAULT_PINNED
+            }
 
             KeyboardPreferences(
                 themeMode = resolvedTheme,
@@ -162,7 +197,6 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
                 showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
                 showKeyHints = prefs[Keys.SHOW_KEY_HINTS] ?: true,
                 enableKeyFlicks = prefs[Keys.ENABLE_KEY_FLICKS] ?: true,
-                oneHandedMode = oneHanded,
                 floatingMode = prefs[Keys.FLOATING_MODE] ?: false,
                 floatingOffsetX = (prefs[Keys.FLOATING_OFFSET_X] ?: 0f).coerceIn(-120f, 120f),
                 floatingOffsetY = (prefs[Keys.FLOATING_OFFSET_Y] ?: 0f).coerceIn(-160f, 160f),
@@ -193,9 +227,8 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
                 personalizedLearningEnabled = prefs[Keys.PERSONALIZED_LEARNING] ?: true,
                 translationSourceLang = prefs[Keys.TRANSLATION_SOURCE] ?: "vi",
                 translationTargetLang = prefs[Keys.TRANSLATION_TARGET] ?: "en",
-                livePreviewMode = prefs[Keys.LIVE_PREVIEW_MODE]?.let {
-                    runCatching { LivePreviewMode.valueOf(it) }.getOrNull()
-                } ?: LivePreviewMode.AUTO_LANDSCAPE
+                livePreviewMode = resolvedLivePreview,
+                pinnedToolbarTools = pinnedTools
             )
         }
 
@@ -235,22 +268,8 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[Keys.ENABLE_KEY_FLICKS] = enabled }
     }
 
-    suspend fun setOneHandedMode(mode: OneHandedMode) {
-        dataStore.edit {
-            it[Keys.ONE_HANDED_MODE] = mode.name
-            if (mode != OneHandedMode.OFF) {
-                it[Keys.FLOATING_MODE] = false
-            }
-        }
-    }
-
     suspend fun setFloatingMode(enabled: Boolean) {
-        dataStore.edit {
-            it[Keys.FLOATING_MODE] = enabled
-            if (enabled) {
-                it[Keys.ONE_HANDED_MODE] = OneHandedMode.OFF.name
-            }
-        }
+        dataStore.edit { it[Keys.FLOATING_MODE] = enabled }
     }
 
     suspend fun setFloatingOffsets(dxDp: Float, dyDp: Float) {
@@ -353,5 +372,65 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setLivePreviewMode(mode: LivePreviewMode) {
         dataStore.edit { it[Keys.LIVE_PREVIEW_MODE] = mode.name }
+    }
+
+    suspend fun setPinnedToolbarTools(tools: List<ToolbarTool>) {
+        val sanitized = tools.distinct().take(ToolbarTool.MAX_PINNED_COUNT)
+        dataStore.edit { it[Keys.PINNED_TOOLBAR_TOOLS] = sanitized.joinToString(",") { tool -> tool.name } }
+    }
+
+    suspend fun attachToolbarTool(tool: ToolbarTool) {
+        dataStore.edit { prefs ->
+            val current = parsePinnedTools(prefs)
+            if (tool !in current && current.size < ToolbarTool.MAX_PINNED_COUNT) {
+                val updated = current + tool
+                prefs[Keys.PINNED_TOOLBAR_TOOLS] = updated.joinToString(",") { it.name }
+            }
+        }
+    }
+
+    suspend fun removeToolbarTool(tool: ToolbarTool) {
+        dataStore.edit { prefs ->
+            val updated = parsePinnedTools(prefs).filterNot { it == tool }
+            prefs[Keys.PINNED_TOOLBAR_TOOLS] = updated.joinToString(",") { it.name }
+        }
+    }
+
+    suspend fun moveToolbarTool(tool: ToolbarTool, delta: Int) {
+        if (delta == 0) return
+        dataStore.edit { prefs ->
+            val current = parsePinnedTools(prefs).toMutableList()
+            val idx = current.indexOf(tool)
+            val targetIdx = idx + delta
+            if (idx >= 0 && targetIdx in current.indices) {
+                val swapped = current[targetIdx]
+                current[targetIdx] = current[idx]
+                current[idx] = swapped
+                prefs[Keys.PINNED_TOOLBAR_TOOLS] = current.joinToString(",") { it.name }
+            }
+        }
+    }
+
+    suspend fun resetToolbarTools() {
+        dataStore.edit { prefs ->
+            prefs[Keys.PINNED_TOOLBAR_TOOLS] = ToolbarTool.DEFAULT_PINNED.joinToString(",") { it.name }
+        }
+    }
+
+    private fun parsePinnedTools(prefs: Preferences): List<ToolbarTool> {
+        if (!prefs.contains(Keys.PINNED_TOOLBAR_TOOLS)) return ToolbarTool.DEFAULT_PINNED
+        return prefs[Keys.PINNED_TOOLBAR_TOOLS]
+            .orEmpty()
+            .split(',')
+            .mapNotNull { token ->
+                val trimmed = token.trim()
+                if (trimmed.isEmpty()) {
+                    null
+                } else {
+                    runCatching { ToolbarTool.valueOf(trimmed) }.getOrNull()
+                }
+            }
+            .distinct()
+            .take(ToolbarTool.MAX_PINNED_COUNT)
     }
 }
