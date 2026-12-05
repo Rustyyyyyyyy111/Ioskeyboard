@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IOS Keyboard</string>
+    <string name="ime_service_label">IOS Keyboard</string>
+    <string name="subtype_vietnamese_telex">Tiếng Việt (Telex / VNI)</string>
+    <string name="subtype_english_us">Tiếng Anh (Mỹ)</string>
+
+    <string name="tab_suggestions">Gợi ý</string>
+    <string name="tab_clipboard">Bảng nhớ tạm</string>
+    <string name="tab_translate">Dịch</string>
+    <string name="tab_tools">Công cụ</string>
+
+    <string name="action_go">Đi</string>
+    <string name="action_search">Tìm</string>
+    <string name="action_send">Gửi</string>
+    <string name="action_next">Tiếp</string>
+    <string name="action_done">Xong</string>
+    <string name="action_return">Xuống dòng</string>
+
+    <string name="key_space_label">dấu cách</string>
+    <string name="key_space_vi">Việt</string>
+    <string name="key_space_en">A</string>
+    <string name="trackpad_hint">Bàn di — Trượt để chuyển con trỏ</string>
+    <string name="password_privacy_notice">Chế độ riêng tư: Tạm dừng gợi ý &amp; bảng nhớ tạm</string>
+    <string name="clipboard_empty">Chưa có mục nào được lưu</string>
+    <string name="clipboard_search_hint">Tìm trong bảng nhớ tạm…</string>
+    <string name="translate_input_hint">Nhập hoặc dán văn bản cần dịch…</string>
+    <string name="translate_open_google">Mở Google Dịch</string>
+    <string name="translate_handoff_hint">Mở nhanh ứng dụng Google Dịch hoặc trình duyệt web; văn bản đang gõ được giữ nguyên.</string>
+    <string name="quick_text_title">Nhập nhanh</string>
+    <string name="voice_listening">Đang nghe…</string>
+    <string name="voice_done">Xong</string>
+    <string name="voice_cancel">Hủy</string>
+    <string name="voice_permission_needed">Cần quyền Micro để nhập liệu bằng giọng nói</string>
+    <string name="voice_grant_in_app">Cấp quyền</string>
+    <string name="voice_switch_ime">Đổi IME giọng nói</string>
+    <string name="tools_grid_title">Công cụ nhanh</string>
+</resources>

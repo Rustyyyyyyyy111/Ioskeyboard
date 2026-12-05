@@ -1,0 +1,6 @@
+{
+  "name": "IOS Keyboard",
+  "description": "Offline-first, privacy-focused iOS-style Android keyboard with Vietnamese Telex/VNI, local smart typing, trackpad cursor control, clipboard manager, and on-device ML Kit translation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
