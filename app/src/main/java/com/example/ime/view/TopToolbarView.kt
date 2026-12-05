@@ -57,7 +57,8 @@ enum class QuickToolItem {
     CLIPBOARD,
     QUICK_TEXT,
     THEME,
-    NUMBER_ROW
+    NUMBER_ROW,
+    LIVE_PREVIEW
 }
 
 data class VoiceUiState(
@@ -111,6 +112,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private var oneHandedMode: OneHandedMode = OneHandedMode.OFF
     private var floatingMode: Boolean = false
     private var vietnameseMethod: VietnameseMethod = VietnameseMethod.TELEX
+    private var isLandscape: Boolean = false
+    private var livePreviewActive: Boolean = false
 
     private var suggestions: List<SuggestionCandidate> = emptyList()
     private var mathResult: MathEvalResult? = null
@@ -405,6 +408,9 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         })
     }
 
+    private lateinit var clipboardScroller: ScrollView
+    private lateinit var quickTextScroller: ScrollView
+
     private fun buildClipboardPanel() {
         val topRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -416,10 +422,10 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         })
         clipboardPanel.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        val scroller = ScrollView(context).apply {
+        clipboardScroller = ScrollView(context).apply {
             addView(clipboardListContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        clipboardPanel.addView(scroller, LayoutParams(LayoutParams.MATCH_PARENT, dp(115)).apply {
+        clipboardPanel.addView(clipboardScroller, LayoutParams(LayoutParams.MATCH_PARENT, dp(115)).apply {
             topMargin = dp(4)
         })
     }
@@ -477,10 +483,10 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         toolsPanel.addView(quickTextSearchField, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(5)
         })
-        val listScroller = ScrollView(context).apply {
+        quickTextScroller = ScrollView(context).apply {
             addView(quickTextListContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        toolsPanel.addView(listScroller, LayoutParams(LayoutParams.MATCH_PARENT, dp(88)).apply {
+        toolsPanel.addView(quickTextScroller, LayoutParams(LayoutParams.MATCH_PARENT, dp(88)).apply {
             topMargin = dp(4)
         })
     }
@@ -510,8 +516,11 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         translateInput: String,
         translateOutput: String,
         translateError: String?,
-        voiceState: VoiceUiState
+        voiceState: VoiceUiState,
+        landscape: Boolean = false,
+        livePreviewVisible: Boolean = false
     ) {
+        val orientationChanged = this.isLandscape != landscape
         this.themeMode = modeTheme
         this.hostNightMode = isHostNight
         this.isCollapsed = collapsed
@@ -537,6 +546,31 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         this.translateOutputText = translateOutput
         this.translateError = translateError
         this.voiceState = voiceState
+        this.isLandscape = landscape
+        this.livePreviewActive = livePreviewVisible
+
+        if (orientationChanged) {
+            (headerBar.layoutParams as? LayoutParams)?.let { lp ->
+                lp.height = dp(if (landscape) 36 else 40)
+                headerBar.layoutParams = lp
+            }
+            val iconSize = dp(if (landscape) 30 else 34)
+            listOf(gridButton, settingsButton, closePanelButton, micButton).forEach { btn ->
+                (btn.layoutParams as? LayoutParams)?.let { lp ->
+                    lp.width = iconSize
+                    lp.height = iconSize
+                    btn.layoutParams = lp
+                }
+            }
+            (clipboardScroller.layoutParams as? LayoutParams)?.let { lp ->
+                lp.height = dp(if (landscape) 74 else 115)
+                clipboardScroller.layoutParams = lp
+            }
+            (quickTextScroller.layoutParams as? LayoutParams)?.let { lp ->
+                lp.height = dp(if (landscape) 58 else 88)
+                quickTextScroller.layoutParams = lp
+            }
+        }
 
         renderCurrentState()
     }
@@ -743,7 +777,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
         data class Tile(val item: QuickToolItem, val title: String, val badge: String, val active: Boolean)
 
-        val tiles = buildList {
+        val coreTiles = buildList {
             add(Tile(QuickToolItem.ONE_HANDED, "Một tay", if (oneHandedMode == OneHandedMode.OFF) "Tắt" else "Bật", oneHandedMode != OneHandedMode.OFF))
             add(Tile(QuickToolItem.EDIT_TOOLS, "Chỉnh sửa", "Chọn/Chép", false))
             if (directTranslateEnabled) {
@@ -756,8 +790,18 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
             add(Tile(QuickToolItem.THEME, "Giao diện", themeShort, false))
             add(Tile(QuickToolItem.NUMBER_ROW, "Hàng số", if (showNumberRow) "Đang bật" else "Đang tắt", showNumberRow))
         }
+        val previewTile = Tile(
+            QuickToolItem.LIVE_PREVIEW,
+            "Xem trước gõ",
+            if (livePreviewActive) "Đang bật" else "Đang tắt",
+            livePreviewActive
+        )
 
-        tiles.chunked(3).forEach { rowTiles ->
+        val columns = if (isLandscape) 5 else 3
+        val gridTiles = if (isLandscape) coreTiles + previewTile else coreTiles
+        val vertPad = dp(if (isLandscape) 5 else 9)
+
+        gridTiles.chunked(columns).forEach { rowTiles ->
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -766,7 +810,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
                 val cell = LinearLayout(context).apply {
                     orientation = VERTICAL
                     gravity = Gravity.CENTER
-                    setPadding(dp(6), dp(9), dp(6), dp(9))
+                    setPadding(dp(6), vertPad, dp(6), vertPad)
                     background = GradientDrawable().apply {
                         setColor(if (tile.active) accent else cardBg)
                         cornerRadius = dp(11).toFloat()
@@ -776,7 +820,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
                 }
                 val titleTv = TextView(context).apply {
                     text = tile.title
-                    textSize = 12.5f
+                    textSize = if (isLandscape) 11.5f else 12.5f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
@@ -785,7 +829,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
                 }
                 val badgeTv = TextView(context).apply {
                     text = tile.badge
-                    textSize = 10.5f
+                    textSize = if (isLandscape) 9.5f else 10.5f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
@@ -797,12 +841,42 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
                     setMargins(dp(3), dp(3), dp(3), dp(3))
                 })
             }
-            repeat(3 - rowTiles.size) {
+            repeat(columns - rowTiles.size) {
                 row.addView(View(context), LayoutParams(0, 1, 1f).apply {
                     setMargins(dp(3), dp(3), dp(3), dp(3))
                 })
             }
             quickToolsPanel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
+        if (!isLandscape) {
+            val previewStrip = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                background = GradientDrawable().apply {
+                    setColor(if (previewTile.active) accent else cardBg)
+                    cornerRadius = dp(10).toFloat()
+                    if (!previewTile.active) setStroke(dp(0.8f).toInt(), subtleBg)
+                }
+                setOnClickListener { listener?.onQuickToolSelected(previewTile.item) }
+            }
+            val titleTv = TextView(context).apply {
+                text = "Khung xem trước gõ trực tiếp"
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(if (previewTile.active) "#FFFFFF".toColorInt() else fg)
+            }
+            val badgeTv = TextView(context).apply {
+                text = previewTile.badge
+                textSize = 11f
+                setTextColor(if (previewTile.active) "#E6FFFFFF".toColorInt() else muted)
+            }
+            previewStrip.addView(titleTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            previewStrip.addView(badgeTv)
+            quickToolsPanel.addView(previewStrip, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(3), dp(3), dp(3), dp(2))
+            })
         }
     }
 

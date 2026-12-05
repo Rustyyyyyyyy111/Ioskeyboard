@@ -295,8 +295,14 @@ class VietnameseEngineAndSmartTest {
         assertEquals("hi ", TextTokenizer.dropLastGrapheme(family))
         val flag = "vn 🇻🇳"
         assertEquals("vn ", TextTokenizer.dropLastGrapheme(flag))
+        val twoFlags = "🇺🇸🇻🇳"
+        assertEquals("🇺🇸", TextTokenizer.dropLastGrapheme(twoFlags))
         val skinTone = "ok 👍🏽"
         assertEquals("ok ", TextTokenizer.dropLastGrapheme(skinTone))
+        val heartVs = "love ❤️"
+        assertEquals("love ", TextTokenizer.dropLastGrapheme(heartVs))
+        val keycap = "num 1️⃣"
+        assertEquals("num ", TextTokenizer.dropLastGrapheme(keycap))
     }
 
     @Test

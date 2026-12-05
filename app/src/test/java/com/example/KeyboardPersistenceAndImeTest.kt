@@ -18,6 +18,7 @@ import com.example.data.db.KeyboardDataRepository
 import com.example.data.db.KeyboardDatabase
 import com.example.data.db.QuickTextSnippet
 import com.example.data.prefs.ClipboardExpiration
+import com.example.data.prefs.LivePreviewMode
 import com.example.data.prefs.OneHandedMode
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.prefs.ThemeMode
@@ -27,7 +28,9 @@ import com.example.engine.api.SwipePoint
 import com.example.engine.impl.MathEvalResult
 import com.example.ime.IosInputMethodService
 import android.view.MotionEvent
+import android.view.View
 import com.example.ime.view.IosKeyboardView
+import com.example.ime.view.LivePreviewBarView
 import com.example.ime.view.QuickToolItem
 import com.example.ime.view.ToolbarTab
 import com.example.ime.view.TopToolbarView
@@ -193,6 +196,12 @@ class KeyboardPersistenceAndImeTest {
         assertFalse(loaded.directTranslateEnabled)
         assertEquals(0.85f, loaded.hapticIntensity, 0.01f)
         assertEquals(ClipboardExpiration.THIRTY_DAYS, loaded.clipboardExpiration)
+        assertEquals(LivePreviewMode.AUTO_LANDSCAPE, initial.livePreviewMode)
+
+        prefsRepo.setLivePreviewMode(LivePreviewMode.ALWAYS)
+        assertEquals(LivePreviewMode.ALWAYS, prefsRepo.preferencesFlow.first().livePreviewMode)
+        prefsRepo.setLivePreviewMode(LivePreviewMode.OFF)
+        assertEquals(LivePreviewMode.OFF, prefsRepo.preferencesFlow.first().livePreviewMode)
         tempFile.delete()
     }
 
@@ -624,5 +633,115 @@ class KeyboardPersistenceAndImeTest {
         tListener.onQuickToolSelected(QuickToolItem.THEME)
 
         controller.destroy()
+    }
+
+    @Test
+    fun `landscape mode stays non fullscreen compact and auto shows live preview bar with clear copy hide`() {
+        val controller = Robolectric.buildService(IosInputMethodService::class.java).create()
+        val service = controller.get()
+        service.onCreateInputView()
+
+        // Landscape never triggers Android fullscreen extract mode takeover
+        assertFalse(service.onEvaluateFullscreenMode())
+
+        val portraitKbd = IosKeyboardView(context)
+        portraitKbd.updateState(
+            prefs = com.example.data.prefs.KeyboardPreferences(showNumberRow = true),
+            modeTheme = ThemeMode.SYSTEM,
+            isHostNight = false,
+            mode = com.example.ime.layout.KeyboardLayoutMode.QWERTY,
+            hint = com.example.ime.layout.FieldLayoutHint.STANDARD,
+            shift = com.example.ime.layout.ShiftState.OFF,
+            actionText = "Xuống dòng",
+            blueAction = false,
+            spaceText = "Việt",
+            isLandscape = false,
+            reservedChromeDp = 40f
+        )
+        portraitKbd.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST)
+        )
+
+        val landscapeKbd = IosKeyboardView(context)
+        landscapeKbd.updateState(
+            prefs = com.example.data.prefs.KeyboardPreferences(showNumberRow = true),
+            modeTheme = ThemeMode.SYSTEM,
+            isHostNight = false,
+            mode = com.example.ime.layout.KeyboardLayoutMode.QWERTY,
+            hint = com.example.ime.layout.FieldLayoutHint.STANDARD,
+            shift = com.example.ime.layout.ShiftState.OFF,
+            actionText = "Xuống dòng",
+            blueAction = false,
+            spaceText = "Việt",
+            isLandscape = true,
+            reservedChromeDp = 67f
+        )
+        landscapeKbd.measure(
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST)
+        )
+
+        assertTrue(
+            "Landscape keyboard height (${landscapeKbd.measuredHeight}) must be substantially more compact than portrait (${portraitKbd.measuredHeight})",
+            landscapeKbd.measuredHeight < portraitKbd.measuredHeight
+        )
+
+        // Simulate landscape configuration on service -> LivePreviewBarView becomes visible automatically
+        val origOrientation = service.resources.configuration.orientation
+        service.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE
+        try {
+            val info = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }
+            service.onStartInput(info, false)
+            service.onStartInputView(info, false)
+
+            val previewField = IosInputMethodService::class.java.getDeclaredField("livePreviewBarView").apply {
+                isAccessible = true
+            }
+            val previewBar = previewField.get(service) as LivePreviewBarView
+            assertEquals(View.VISIBLE, previewBar.visibility)
+
+            val editText = android.widget.EditText(context)
+            editText.setText("Xin chào Việt Nam")
+            editText.setSelection(editText.text.length)
+            val ic = editText.onCreateInputConnection(info)!!
+
+            // Copy action copies live text into ClipboardManager
+            val copied = service.copyLivePreviewWithConnection(ic)
+            assertEquals("Xin chào Việt Nam", copied)
+
+            // Clear action removes text cleanly via InputConnection
+            service.clearTextWithConnection(ic)
+            assertEquals("", editText.text.toString())
+
+            // Sensitive password field masks preview & blocks Copy
+            val pwdInfo = EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            service.onStartInput(pwdInfo, false)
+            service.onStartInputView(pwdInfo, false)
+            editText.setText("secret123")
+            editText.setSelection(editText.text.length)
+            val pwdIc = editText.onCreateInputConnection(pwdInfo)!!
+            assertEquals(null, service.copyLivePreviewWithConnection(pwdIc))
+
+            // Hide toggle collapses preview bar and QuickToolItem.LIVE_PREVIEW restores it
+            val liveListenerField = IosInputMethodService::class.java.getDeclaredField("livePreviewListener").apply {
+                isAccessible = true
+            }
+            val previewListener = liveListenerField.get(service) as LivePreviewBarView.Listener
+            previewListener.onLivePreviewHide()
+            assertEquals(View.GONE, previewBar.visibility)
+
+            val toolbarListenerField = IosInputMethodService::class.java.getDeclaredField("toolbarListener").apply {
+                isAccessible = true
+            }
+            val tListener = toolbarListenerField.get(service) as TopToolbarView.Listener
+            tListener.onQuickToolSelected(QuickToolItem.LIVE_PREVIEW)
+            assertEquals(View.VISIBLE, previewBar.visibility)
+        } finally {
+            service.resources.configuration.orientation = origOrientation
+            controller.destroy()
+        }
     }
 }

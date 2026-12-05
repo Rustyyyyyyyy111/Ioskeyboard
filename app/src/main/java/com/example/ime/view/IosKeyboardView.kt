@@ -67,6 +67,8 @@ class IosKeyboardView(context: Context) : View(context) {
     private var actionLabel: String = context.getString(R.string.action_return)
     private var isPrimaryActionBlue: Boolean = false
     private var spaceIndicator: String = context.getString(R.string.key_space_vi)
+    private var isLandscapeMode: Boolean = false
+    private var reservedTopChromeDp: Float = 40f
 
     private var rows: List<List<KeySpec>> = emptyList()
     private val keyBoxes = ArrayList<KeyBox>(48)
@@ -247,7 +249,9 @@ class IosKeyboardView(context: Context) : View(context) {
         shift: ShiftState,
         actionText: String,
         blueAction: Boolean,
-        spaceText: String
+        spaceText: String,
+        isLandscape: Boolean = false,
+        reservedChromeDp: Float = 40f
     ) {
         val layoutChanged = this.layoutMode != mode ||
             this.fieldHint != hint ||
@@ -256,7 +260,9 @@ class IosKeyboardView(context: Context) : View(context) {
             this.preferences.keySizeScale != prefs.keySizeScale ||
             this.preferences.keySpacingDp != prefs.keySpacingDp ||
             this.actionLabel != actionText ||
-            this.spaceIndicator != spaceText
+            this.spaceIndicator != spaceText ||
+            this.isLandscapeMode != isLandscape ||
+            this.reservedTopChromeDp != reservedChromeDp
 
         this.preferences = prefs
         this.themeMode = modeTheme
@@ -267,6 +273,8 @@ class IosKeyboardView(context: Context) : View(context) {
         this.actionLabel = actionText
         this.isPrimaryActionBlue = blueAction
         this.spaceIndicator = spaceText
+        this.isLandscapeMode = isLandscape
+        this.reservedTopChromeDp = reservedChromeDp
 
         applyThemeColors()
         if (layoutChanged) {
@@ -402,8 +410,20 @@ class IosKeyboardView(context: Context) : View(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val desiredWidth = MeasureSpec.getSize(widthMeasureSpec)
         val rowCount = rows.size.coerceAtLeast(4)
-        val baseRowHeightDp = if (rowCount >= 5) 44f else 51f
-        val desiredHeight = dp((rowCount * baseRowHeightDp + 20f) * preferences.keyboardHeightScale).roundToInt()
+        val desiredHeight = if (isLandscapeMode) {
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            val screenHeightDp = (resources.displayMetrics.heightPixels / density).coerceAtLeast(280f)
+            // Keep total IME footprint compact (~45-50% of landscape viewport height)
+            val totalBudgetDp = screenHeightDp * 0.48f
+            val minKeyboardDp = rowCount * 22.5f + 10f
+            val maxKeyboardDp = (totalBudgetDp - reservedTopChromeDp).coerceAtLeast(minKeyboardDp)
+            val baseRowHeightDp = if (rowCount >= 5) 27f else 32f
+            val rawDp = (rowCount * baseRowHeightDp + 12f) * preferences.keyboardHeightScale
+            dp(rawDp.coerceAtMost(maxKeyboardDp).coerceAtLeast(minKeyboardDp)).roundToInt()
+        } else {
+            val baseRowHeightDp = if (rowCount >= 5) 44f else 51f
+            dp((rowCount * baseRowHeightDp + 20f) * preferences.keyboardHeightScale).roundToInt()
+        }
         setMeasuredDimension(desiredWidth, desiredHeight)
     }
 
@@ -417,11 +437,11 @@ class IosKeyboardView(context: Context) : View(context) {
         letterCoordinates.clear()
         if (w <= 0 || h <= 0 || rows.isEmpty()) return
 
-        val horizPad = dp(4f)
-        val topPad = dp(6f)
-        val bottomPad = dp(8f)
+        val horizPad = dp(if (isLandscapeMode) 6f else 4f)
+        val topPad = dp(if (isLandscapeMode) 3.5f else 6f)
+        val bottomPad = dp(if (isLandscapeMode) 4.5f else 8f)
         val hGap = dp(preferences.keySpacingDp)
-        val vGap = dp(8f)
+        val vGap = dp(if (isLandscapeMode) 4f else 8f)
         val totalRows = rows.size
         val usableH = (h - topPad - bottomPad - vGap * (totalRows - 1)).coerceAtLeast(1f)
         val rowH = usableH / totalRows
@@ -601,47 +621,53 @@ class IosKeyboardView(context: Context) : View(context) {
         val cx = rect.centerX()
         val cy = rect.centerY()
         val scale = preferences.keySizeScale
+        val maxIconRadius = (rect.height() * 0.28f).coerceAtLeast(dp(5f))
 
         when (spec.type) {
             KeyType.SHIFT -> {
                 val active = shiftState != ShiftState.OFF
                 val tint = if (active) colorCapsActiveIcon else colorText
-                drawShiftIcon(canvas, cx, cy, dp(8.5f * scale), tint, active, shiftState == ShiftState.CAPS_LOCK, alphaValue)
+                val r = minOf(dp(8.5f * scale), maxIconRadius)
+                drawShiftIcon(canvas, cx, cy, r, tint, active, shiftState == ShiftState.CAPS_LOCK, alphaValue)
             }
             KeyType.BACKSPACE -> {
-                drawBackspaceIcon(canvas, cx, cy, dp(9.5f * scale), colorText, alphaValue)
+                val r = minOf(dp(9.5f * scale), maxIconRadius * 1.12f)
+                drawBackspaceIcon(canvas, cx, cy, r, colorText, alphaValue)
             }
             KeyType.GLOBE -> {
-                drawGlobeIcon(canvas, cx, cy, dp(8.5f * scale), colorText, alphaValue)
+                val r = minOf(dp(8.5f * scale), maxIconRadius)
+                drawGlobeIcon(canvas, cx, cy, r, colorText, alphaValue)
             }
             KeyType.EMOJI -> {
-                drawSmileyIcon(canvas, cx, cy, dp(8.5f * scale), colorText, alphaValue)
+                val r = minOf(dp(8.5f * scale), maxIconRadius)
+                drawSmileyIcon(canvas, cx, cy, r, colorText, alphaValue)
             }
             KeyType.ACTION -> {
                 val tint = if (isPrimaryActionBlue) "#FFFFFF".toColorInt() else colorText
                 // Minimalist '>' arrow icon centered for both neutral Return & blue explicit actions
-                drawReturnChevronIcon(canvas, cx, cy, dp(7f * scale), tint, alphaValue)
+                val r = minOf(dp(7f * scale), maxIconRadius * 0.85f)
+                drawReturnChevronIcon(canvas, cx, cy, r, tint, alphaValue)
             }
             KeyType.SPACE -> {
                 if (isTrackpadMode) {
                     smallTextPaint.color = colorSubtleText
                     smallTextPaint.alpha = 255
-                    smallTextPaint.textSize = sp(12.5f)
+                    smallTextPaint.textSize = minOf(sp(12.5f), rect.height() * 0.42f)
                     val y = cy - (smallTextPaint.descent() + smallTextPaint.ascent()) / 2f
                     canvas.drawText(context.getString(R.string.trackpad_hint), cx, y, smallTextPaint)
                 } else {
                     spaceBadgePaint.color = colorSubtleText
                     spaceBadgePaint.alpha = 190
-                    spaceBadgePaint.textSize = sp(10.5f)
+                    spaceBadgePaint.textSize = minOf(sp(10.5f), rect.height() * 0.34f)
                     val rightX = rect.right - dp(9f)
-                    val bottomY = rect.bottom - dp(5.5f)
+                    val bottomY = rect.bottom - dp(if (isLandscapeMode) 3.5f else 5.5f)
                     canvas.drawText(spaceIndicator, rightX, bottomY, spaceBadgePaint)
                 }
             }
             KeyType.MODE_NUMBERS, KeyType.MODE_ALPHA, KeyType.MODE_SYMBOLS -> {
                 smallTextPaint.color = colorText
                 smallTextPaint.alpha = alphaValue
-                smallTextPaint.textSize = sp(14.5f * scale)
+                smallTextPaint.textSize = minOf(sp(14.5f * scale), rect.height() * 0.46f)
                 val y = cy - (smallTextPaint.descent() + smallTextPaint.ascent()) / 2f
                 canvas.drawText(spec.label, cx, y, smallTextPaint)
             }
@@ -653,28 +679,29 @@ class IosKeyboardView(context: Context) : View(context) {
                     rawLabel
                 }
                 val cornerHint = spec.secondaryHint
+                val minHintHeight = if (isLandscapeMode) dp(21f) else dp(30f)
                 val showCornerHint = (preferences.showKeyHints || isFlickHighlight) &&
                     cornerHint != null &&
                     rect.width() >= dp(22f) &&
-                    rect.height() >= dp(30f)
+                    rect.height() >= minHintHeight
 
                 if (showCornerHint) {
                     hintTextPaint.color = if (isFlickHighlight) colorBlueAction else colorSubtleText
                     hintTextPaint.alpha = if (isFlickHighlight) 255 else (alphaValue * 0.65f).roundToInt()
                     hintTextPaint.textSize = if (isFlickHighlight) {
-                        sp(10.5f * scale).coerceAtMost(rect.height() * 0.27f)
+                        sp(10.5f * scale).coerceAtMost(rect.height() * 0.28f)
                     } else {
-                        sp(8.5f * scale).coerceAtMost(rect.height() * 0.22f)
+                        sp(8.5f * scale).coerceAtMost(rect.height() * 0.23f)
                     }
                     val hintX = rect.right - dp(3.5f)
-                    val hintY = rect.top + dp(2.5f) - hintTextPaint.ascent()
+                    val hintY = rect.top + dp(if (isLandscapeMode) 1.5f else 2.5f) - hintTextPaint.ascent()
                     canvas.drawText(cornerHint, hintX, hintY, hintTextPaint)
                 }
 
                 textPaint.color = colorText
                 textPaint.alpha = if (isFlickHighlight) (alphaValue * 0.45f).roundToInt() else alphaValue
-                textPaint.textSize = sp(21f * scale)
-                val centerY = if (showCornerHint) cy + dp(1.5f) else cy
+                textPaint.textSize = minOf(sp(21f * scale), rect.height() * 0.56f)
+                val centerY = if (showCornerHint) cy + dp(if (isLandscapeMode) 2f else 1.5f) else cy
                 val y = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
                 canvas.drawText(display, cx, y, textPaint)
             }
@@ -685,7 +712,7 @@ class IosKeyboardView(context: Context) : View(context) {
         val alts = anchor.spec.alternatives
         if (alts.isEmpty()) return
         val cellW = dp(38f)
-        val cellH = dp(46f)
+        val cellH = minOf(dp(46f), (height * 0.36f).coerceAtLeast(dp(34f)))
         val totalW = cellW * alts.size + dp(8f)
         val left = (anchor.rect.centerX() - totalW / 2f).coerceIn(dp(4f), (width - totalW - dp(4f)).coerceAtLeast(dp(4f)))
         val top = (anchor.rect.top - cellH - dp(8f)).coerceAtLeast(dp(2f))

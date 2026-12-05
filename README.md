@@ -14,8 +14,10 @@ All user-facing UI across both the IME keyboard and the Companion Settings app i
   - **Left `[⊞]`**: Expands/collapses a 3×3 quick-action grid (**Một tay**, **Chỉnh sửa**, **Dịch**, **Nổi**, **Ngôn ngữ**, **Bảng nhớ tạm**, **Văn bản nhanh**, **Giao diện**, **Hàng số**) with a clean `✕` close button.
   - **Center**: 3 suggestion / spell-check / live arithmetic evaluation (`25*4` → `= 100`) chips; Clipboard, Google Translate handoff bar, Edit Tools, and Quick Text panels stay collapsed until tapped.
   - **Right `[🎤]`**: Dedicated Vietnamese **Giọng nói** button opening a live listening bar (`Đang nghe…`, partial transcript, `Hủy`, `Xong`) with Companion mic permission prompt or Voice IME picker fallback.
-- **Phone Layout with iOS / iPadOS Visual Polish**:
+- **Phone & Landscape Layout with iOS / iPadOS Visual Polish**:
   - Preserves familiar phone row positions (`1–0` toggleable number row, `Q–P`, indented `A–L`, `Z–M`, bottom row) with `24.dp` top outer corners, `11.dp` squircle letter keys, `4.5.dp` / `8.dp` gaps, and no heavy key shadows.
+  - **Balanced Landscape Proportions**: Disables Android's fullscreen extract takeover (`onEvaluateFullscreenMode() = false`) and caps keyboard + toolbar height around `45–50%` of landscape viewport height with proportionally scaled rows, icons, corner hints, Quick Tools (`5×2` grid), and Emoji Picker.
+  - **Compact Live Typing Preview Box (`Khung xem trước gõ trực tiếp`)**: Auto-shown in landscape (and toggleable via Quick Tools `[⊞]` or Companion Settings: `Tự động ngang`, `Luôn bật`, `Tắt`) right above the top bar, displaying live composing/committed text with **Xóa**, **Chép**, and **Ẩn** actions and automatic masking on password fields.
   - **Key Flicks (`Vuốt xuống phím`)**: Toggleable downward flick inside any key with a corner hint emits its secondary digit/symbol without interfering with horizontal/multi-key Swipe Typing.
   - **Return / Action Semantics**: Centered minimalist `>` icon on neutral modifier color for multiline newline entry, and iOS blue (`#0A84FF` / `#007AFF`) for explicit actions (`GO`, `SEARCH`, `SEND`, `NEXT`, `DONE`).
 - **Four Persisted Themes**: **Hệ thống** (`SYSTEM`, default on first launch), **Sáng** (`LIGHT`), **Tối** (`DARK`), and **Liquid** (frosted translucent surface with optional Android 12+ background blur, `1.dp` top-left specular rim highlight, and spring/glow press feedback).
@@ -49,7 +51,7 @@ All user-facing UI across both the IME keyboard and the Companion Settings app i
 
 ## 5. Build & Verification Commands
 ```bash
-# Run all unit, migration, and Robolectric tests (31 tests)
+# Run all unit, migration, and Robolectric tests (32 tests)
 gradle :app:testDebugUnitTest
 
 # Run Android Lint

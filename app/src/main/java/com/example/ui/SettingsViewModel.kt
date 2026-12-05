@@ -12,6 +12,7 @@ import com.example.data.db.ClipboardEntry
 import com.example.data.db.QuickTextSnippet
 import com.example.data.prefs.ClipboardExpiration
 import com.example.data.prefs.KeyboardPreferences
+import com.example.data.prefs.LivePreviewMode
 import com.example.data.prefs.OneHandedMode
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.VietnameseMethod
@@ -195,6 +196,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setTranslationLanguages(source: String, target: String) = viewModelScope.launch {
         prefsRepo.setTranslationLanguages(source, target)
+    }
+
+    fun setLivePreviewMode(mode: LivePreviewMode) = viewModelScope.launch {
+        prefsRepo.setLivePreviewMode(mode)
     }
 
     override fun onCleared() {

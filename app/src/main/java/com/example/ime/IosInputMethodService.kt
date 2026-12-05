@@ -2,6 +2,7 @@ package com.example.ime
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,8 @@ import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -37,6 +40,7 @@ import com.example.R
 import com.example.data.db.ClipboardEntry
 import com.example.data.db.QuickTextSnippet
 import com.example.data.prefs.KeyboardPreferences
+import com.example.data.prefs.LivePreviewMode
 import com.example.data.prefs.OneHandedMode
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.VietnameseMethod
@@ -59,6 +63,7 @@ import com.example.ime.view.EditToolAction
 import com.example.ime.view.EmojiPickerView
 import com.example.ime.view.InlineInputTarget
 import com.example.ime.view.IosKeyboardView
+import com.example.ime.view.LivePreviewBarView
 import com.example.ime.view.QuickToolItem
 import com.example.ime.view.ToolbarTab
 import com.example.ime.view.TopToolbarView
@@ -91,9 +96,19 @@ class IosInputMethodService : InputMethodService() {
     private var oneHandSwapBtn: TextView? = null
     private var oneHandFullBtn: TextView? = null
 
+    private var livePreviewBarView: LivePreviewBarView? = null
     private var topToolbarView: TopToolbarView? = null
     private var keyboardView: IosKeyboardView? = null
     private var emojiPickerView: EmojiPickerView? = null
+
+    private var sessionPreviewHidden: Boolean = false
+    private var sessionPreviewForceShow: Boolean = false
+    private var previewCopiedBanner: Boolean = false
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private val resetCopiedBannerRunnable = Runnable {
+        previewCopiedBanner = false
+        refreshLivePreviewBar()
+    }
 
     private var preferences = KeyboardPreferences()
     private var currentEditorInfo: EditorInfo? = null
@@ -311,6 +326,10 @@ class IosInputMethodService : InputMethodService() {
         rail.addView(swapBtn, LinearLayout.LayoutParams(dp(44), dp(44)).apply { bottomMargin = dp(12) })
         rail.addView(fullBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
 
+        val previewBar = LivePreviewBarView(this).apply {
+            listener = livePreviewListener
+            visibility = View.GONE
+        }
         val toolbar = TopToolbarView(this).apply {
             listener = toolbarListener
         }
@@ -323,6 +342,7 @@ class IosInputMethodService : InputMethodService() {
         }
 
         card.addView(dragBar)
+        card.addView(previewBar)
         card.addView(toolbar)
         card.addView(kbd)
         card.addView(emoji)
@@ -347,6 +367,7 @@ class IosInputMethodService : InputMethodService() {
         sideHandleRail = rail
         oneHandSwapBtn = swapBtn
         oneHandFullBtn = fullBtn
+        livePreviewBarView = previewBar
         topToolbarView = toolbar
         keyboardView = kbd
         emojiPickerView = emoji
@@ -355,11 +376,16 @@ class IosInputMethodService : InputMethodService() {
         return root
     }
 
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         currentEditorInfo = attribute
         resetComposingState()
         inlineInputTarget = InlineInputTarget.NONE
+        sessionPreviewHidden = false
+        sessionPreviewForceShow = false
+        previewCopiedBanner = false
         classifyEditorInfo(attribute)
     }
 
@@ -367,6 +393,7 @@ class IosInputMethodService : InputMethodService() {
         super.onStartInputView(info, restarting)
         currentEditorInfo = info
         inlineInputTarget = InlineInputTarget.NONE
+        sessionPreviewHidden = false
         classifyEditorInfo(info)
         toolbarTab = ToolbarTab.SUGGESTIONS
         toolbarCollapsed = !preferences.showToolbar
@@ -425,9 +452,11 @@ class IosInputMethodService : InputMethodService() {
                 refreshToolbar()
             }
         }
+        refreshLivePreviewBar()
     }
 
     override fun onDestroy() {
+        previewHandler.removeCallbacksAndMessages(null)
         stopVoiceRecognition()
         serviceScope.cancel()
         if (::feedbackController.isInitialized) {
@@ -553,7 +582,8 @@ class IosInputMethodService : InputMethodService() {
         if (isFloating) {
             rail.visibility = View.GONE
             val screenW = resources.displayMetrics.widthPixels
-            val floatW = (screenW * 0.88f).roundToInt().coerceAtMost(dp(390)).coerceAtLeast(dp(260))
+            val maxFloatW = dp(if (isLandscapeOrientation()) 460 else 390)
+            val floatW = (screenW * 0.88f).roundToInt().coerceAtMost(maxFloatW).coerceAtLeast(dp(260))
             card.layoutParams = LinearLayout.LayoutParams(floatW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8)
                 topMargin = dp(8)
@@ -607,9 +637,22 @@ class IosInputMethodService : InputMethodService() {
         }
     }
 
+    internal fun isLandscapeOrientation(): Boolean =
+        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    internal fun shouldShowLivePreview(): Boolean = when (preferences.livePreviewMode) {
+        LivePreviewMode.ALWAYS -> !sessionPreviewHidden
+        LivePreviewMode.OFF -> sessionPreviewForceShow && !sessionPreviewHidden
+        LivePreviewMode.AUTO_LANDSCAPE -> (isLandscapeOrientation() || sessionPreviewForceShow) && !sessionPreviewHidden
+    }
+
     private fun refreshUi() {
         updateDockAndContainerStyle()
         val hostNight = isHostNightMode()
+        val landscape = isLandscapeOrientation()
+        val showPreview = shouldShowLivePreview()
+        val toolbarHeightDp = if (landscape) 36f else 40f
+        val previewHeightDp = if (showPreview) (if (landscape) 31f else 35f) else 0f
         val (actionText, blueAction) = resolveActionLabelAndTint()
         val emojiSearchOpen = layoutMode == KeyboardLayoutMode.EMOJI && inlineInputTarget == InlineInputTarget.EMOJI_SEARCH
         keyboardView?.visibility = if (layoutMode == KeyboardLayoutMode.EMOJI && !emojiSearchOpen) View.GONE else View.VISIBLE
@@ -624,10 +667,37 @@ class IosInputMethodService : InputMethodService() {
             shift = shiftState,
             actionText = actionText,
             blueAction = blueAction,
-            spaceText = spaceKeyIndicator()
+            spaceText = spaceKeyIndicator(),
+            isLandscape = landscape,
+            reservedChromeDp = toolbarHeightDp + previewHeightDp
         )
+        refreshLivePreviewBar()
         refreshEmojiPicker()
         refreshToolbar()
+    }
+
+    internal fun refreshLivePreviewBar(icOverride: InputConnection? = null) {
+        val bar = livePreviewBarView ?: return
+        val show = shouldShowLivePreview()
+        bar.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+
+        val ic = icOverride ?: currentInputConnection
+        val rawBefore = ic?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        val display = when {
+            rawBefore.isEmpty() -> composingWord
+            composingWord.isNotEmpty() && !rawBefore.endsWith(composingWord) -> rawBefore + composingWord
+            else -> rawBefore
+        }
+        bar.updateState(
+            modeTheme = preferences.themeMode,
+            isHostNight = isHostNightMode(),
+            landscape = isLandscapeOrientation(),
+            text = display,
+            composing = composingWord,
+            sensitive = isSensitiveField,
+            copied = previewCopiedBanner
+        )
     }
 
     private fun refreshEmojiPicker() {
@@ -637,7 +707,8 @@ class IosInputMethodService : InputMethodService() {
             recents = recentEmojis,
             frequents = frequentEmojis,
             query = emojiQuery,
-            searchActive = inlineInputTarget == InlineInputTarget.EMOJI_SEARCH
+            searchActive = inlineInputTarget == InlineInputTarget.EMOJI_SEARCH,
+            landscape = isLandscapeOrientation()
         )
     }
 
@@ -683,8 +754,11 @@ class IosInputMethodService : InputMethodService() {
             translateInput = translateInput,
             translateOutput = translateOutput,
             translateError = translateError,
-            voiceState = voiceState
+            voiceState = voiceState,
+            landscape = isLandscapeOrientation(),
+            livePreviewVisible = shouldShowLivePreview()
         )
+        refreshLivePreviewBar()
     }
 
     private fun resetComposingState() {
@@ -1497,6 +1571,16 @@ class IosInputMethodService : InputMethodService() {
                     val next = !preferences.showNumberRow
                     serviceScope.launch { app.preferencesRepository.setShowNumberRow(next) }
                 }
+                QuickToolItem.LIVE_PREVIEW -> {
+                    if (shouldShowLivePreview()) {
+                        sessionPreviewHidden = true
+                        sessionPreviewForceShow = false
+                    } else {
+                        sessionPreviewHidden = false
+                        sessionPreviewForceShow = true
+                    }
+                    refreshUi()
+                }
             }
         }
 
@@ -1691,6 +1775,59 @@ class IosInputMethodService : InputMethodService() {
             }
             startActivity(intent)
         }
+    }
+
+    private val livePreviewListener = object : LivePreviewBarView.Listener {
+        override fun onLivePreviewClear() {
+            val ic = currentInputConnection ?: return
+            clearTextWithConnection(ic)
+        }
+
+        override fun onLivePreviewCopy() {
+            val ic = currentInputConnection ?: return
+            copyLivePreviewWithConnection(ic)
+        }
+
+        override fun onLivePreviewHide() {
+            feedbackController.performKeyFeedback(preferences, isSpecialKey = true)
+            sessionPreviewHidden = true
+            sessionPreviewForceShow = false
+            refreshUi()
+        }
+    }
+
+    internal fun clearTextWithConnection(ic: InputConnection) {
+        feedbackController.performKeyFeedback(preferences, isSpecialKey = true)
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        val beforeLen = ic.getTextBeforeCursor(1000, 0)?.length ?: 0
+        val afterLen = ic.getTextAfterCursor(1000, 0)?.length ?: 0
+        if (beforeLen > 0 || afterLen > 0) {
+            ic.deleteSurroundingText(beforeLen, afterLen)
+        }
+        ic.endBatchEdit()
+        resetComposingState()
+        updateAutoCapState()
+        updateSuggestions()
+        refreshUi()
+        refreshLivePreviewBar(ic)
+    }
+
+    internal fun copyLivePreviewWithConnection(ic: InputConnection): String? {
+        if (isSensitiveField) return null
+        val before = ic.getTextBeforeCursor(1000, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(1000, 0)?.toString().orEmpty()
+        val full = (before + after).ifEmpty { composingWord }
+        if (full.isEmpty()) return null
+
+        feedbackController.performKeyFeedback(preferences, isSpecialKey = false)
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("IOS Keyboard", full))
+        previewCopiedBanner = true
+        previewHandler.removeCallbacks(resetCopiedBannerRunnable)
+        previewHandler.postDelayed(resetCopiedBannerRunnable, 1400L)
+        refreshLivePreviewBar(ic)
+        return full
     }
 
     private fun launchGoogleTranslate() {

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.prefs.KeyboardPreferences
+import com.example.data.prefs.LivePreviewMode
 import com.example.data.prefs.OneHandedMode
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.VietnameseMethod
@@ -502,6 +503,37 @@ fun AppearanceScreen(
                     testTag = "switch_floating_mode",
                     onCheckedChange = viewModel::setFloatingMode
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Khung xem trước gõ trực tiếp", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Thanh gọn hiển thị chữ đang gõ ngay trên bàn phím kèm nút Xóa, Chép và Ẩn.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        LivePreviewMode.entries.forEachIndexed { index, mode ->
+                            SegmentedButton(
+                                selected = preferences.livePreviewMode == mode,
+                                onClick = { viewModel.setLivePreviewMode(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(index, LivePreviewMode.entries.size),
+                                modifier = Modifier.testTag("live_preview_mode_${mode.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = when (mode) {
+                                        LivePreviewMode.AUTO_LANDSCAPE -> "Tự động ngang"
+                                        LivePreviewMode.ALWAYS -> "Luôn bật"
+                                        LivePreviewMode.OFF -> "Tắt"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -567,6 +599,29 @@ private fun KeyboardLivePreviewCard(preferences: KeyboardPreferences) {
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (preferences.livePreviewMode == LivePreviewMode.ALWAYS) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(keyBg)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Xin chào bạn",
+                        fontSize = 11.sp,
+                        color = textColor.copy(alpha = 0.85f)
+                    )
+                    Text(
+                        text = "Xóa · Chép · Ẩn",
+                        fontSize = 9.5.sp,
+                        color = blueAction,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
             if (preferences.showToolbar) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

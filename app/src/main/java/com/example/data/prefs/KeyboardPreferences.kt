@@ -43,6 +43,12 @@ enum class ClipboardExpiration(val label: String, val durationMs: Long?) {
     NEVER("Không bao giờ", null)
 }
 
+enum class LivePreviewMode {
+    AUTO_LANDSCAPE,
+    ALWAYS,
+    OFF
+}
+
 data class KeyboardPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val keyboardHeightScale: Float = 1.0f,
@@ -79,7 +85,8 @@ data class KeyboardPreferences(
     val clipboardExpiration: ClipboardExpiration = ClipboardExpiration.SEVEN_DAYS,
     val personalizedLearningEnabled: Boolean = true,
     val translationSourceLang: String = "vi",
-    val translationTargetLang: String = "en"
+    val translationTargetLang: String = "en",
+    val livePreviewMode: LivePreviewMode = LivePreviewMode.AUTO_LANDSCAPE
 )
 
 class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
@@ -121,6 +128,7 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val PERSONALIZED_LEARNING = booleanPreferencesKey("personalized_learning")
         val TRANSLATION_SOURCE = stringPreferencesKey("translation_source")
         val TRANSLATION_TARGET = stringPreferencesKey("translation_target")
+        val LIVE_PREVIEW_MODE = stringPreferencesKey("live_preview_mode")
     }
 
     val preferencesFlow: Flow<KeyboardPreferences> = dataStore.data
@@ -184,7 +192,10 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
                 } ?: ClipboardExpiration.SEVEN_DAYS,
                 personalizedLearningEnabled = prefs[Keys.PERSONALIZED_LEARNING] ?: true,
                 translationSourceLang = prefs[Keys.TRANSLATION_SOURCE] ?: "vi",
-                translationTargetLang = prefs[Keys.TRANSLATION_TARGET] ?: "en"
+                translationTargetLang = prefs[Keys.TRANSLATION_TARGET] ?: "en",
+                livePreviewMode = prefs[Keys.LIVE_PREVIEW_MODE]?.let {
+                    runCatching { LivePreviewMode.valueOf(it) }.getOrNull()
+                } ?: LivePreviewMode.AUTO_LANDSCAPE
             )
         }
 
@@ -338,5 +349,9 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
             it[Keys.TRANSLATION_SOURCE] = source
             it[Keys.TRANSLATION_TARGET] = target
         }
+    }
+
+    suspend fun setLivePreviewMode(mode: LivePreviewMode) {
+        dataStore.edit { it[Keys.LIVE_PREVIEW_MODE] = mode.name }
     }
 }

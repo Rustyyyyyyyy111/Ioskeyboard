@@ -36,6 +36,7 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
     private var frequentEmojis: List<String> = emptyList()
     private var searchQuery: String = ""
     private var isSearchActive: Boolean = false
+    private var isLandscape: Boolean = false
 
     private val searchBar = TextView(context).apply {
         textSize = 13.5f
@@ -140,19 +141,27 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
         recents: List<String>,
         frequents: List<String>,
         query: String = "",
-        searchActive: Boolean = false
+        searchActive: Boolean = false,
+        landscape: Boolean = false
     ) {
-        val heightChanged = this.isSearchActive != searchActive
+        val heightChanged = this.isSearchActive != searchActive || this.isLandscape != landscape
         this.themeMode = modeTheme
         this.hostNightMode = isHostNight
         this.recentEmojis = recents
         this.frequentEmojis = frequents
         this.searchQuery = query
         this.isSearchActive = searchActive
+        this.isLandscape = landscape
 
         if (heightChanged) {
-            layoutParams = (layoutParams ?: LayoutParams(LayoutParams.MATCH_PARENT, dp(250))).apply {
-                height = if (searchActive) dp(122) else dp(250)
+            val targetH = when {
+                landscape && searchActive -> dp(90)
+                landscape -> dp(148)
+                searchActive -> dp(122)
+                else -> dp(250)
+            }
+            layoutParams = (layoutParams ?: LayoutParams(LayoutParams.MATCH_PARENT, targetH)).apply {
+                height = targetH
             }
             tabScroller.visibility = if (searchActive) GONE else VISIBLE
             footerRow.visibility = if (searchActive) GONE else VISIBLE
@@ -274,7 +283,9 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
             return
         }
 
-        val cols = 8
+        val cols = if (isLandscape) 10 else 8
+        val rowHeight = dp(if (isLandscape) 34 else 42)
+        val glyphSp = if (isLandscape) 20f else 24f
         var idx = 0
         while (idx < glyphs.size) {
             val row = LinearLayout(context).apply {
@@ -284,14 +295,14 @@ class EmojiPickerView(context: Context) : LinearLayout(context) {
             for (c in 0 until cols) {
                 val cell = TextView(context).apply {
                     gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, glyphSp)
                     if (idx < glyphs.size) {
                         val emoji = glyphs[idx++]
                         text = emoji
                         setOnClickListener { listener?.onEmojiSelected(emoji) }
                     }
                 }
-                row.addView(cell, LayoutParams(0, dp(42), 1f))
+                row.addView(cell, LayoutParams(0, rowHeight, 1f))
             }
             gridContainer.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
