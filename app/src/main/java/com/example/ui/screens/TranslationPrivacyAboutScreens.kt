@@ -12,12 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -33,9 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.prefs.KeyboardPreferences
 import com.example.ui.SettingsViewModel
@@ -46,13 +47,10 @@ fun TranslationScreen(
     preferences: KeyboardPreferences,
     viewModel: SettingsViewModel
 ) {
-    val context = LocalContext.current
     var sourceExpanded by remember { mutableStateOf(false) }
     var targetExpanded by remember { mutableStateOf(false) }
     var sampleText by remember { mutableStateOf("Xin chào, rất vui được gặp bạn!") }
-    val appInstalled = remember(context) {
-        viewModel.translationManager.isGoogleTranslateInstalled(context)
-    }
+    val previewState by viewModel.translationPreview.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -61,7 +59,7 @@ fun TranslationScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
-            SettingsCard(title = "Cặp ngôn ngữ Google Dịch mặc định") {
+            SettingsCard(title = "Cặp ngôn ngữ dịch trực tiếp (ML Kit)") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -82,7 +80,7 @@ fun TranslationScreen(
                             Text(viewModel.translationManager.displayNameFor(preferences.translationSourceLang))
                         }
                         DropdownMenu(expanded = sourceExpanded, onDismissRequest = { sourceExpanded = false }) {
-                            viewModel.supportedLanguages.forEach { lang ->
+                            viewModel.supportedSourceLanguages.forEach { lang ->
                                 DropdownMenuItem(
                                     text = { Text(lang.displayName) },
                                     onClick = {
@@ -95,12 +93,7 @@ fun TranslationScreen(
                     }
 
                     IconButton(
-                        onClick = {
-                            viewModel.setTranslationLanguages(
-                                preferences.translationTargetLang,
-                                preferences.translationSourceLang
-                            )
-                        },
+                        onClick = viewModel::swapTranslationLanguages,
                         modifier = Modifier.testTag("translate_swap_lang_button")
                     ) {
                         Icon(
@@ -124,7 +117,7 @@ fun TranslationScreen(
                             Text(viewModel.translationManager.displayNameFor(preferences.translationTargetLang))
                         }
                         DropdownMenu(expanded = targetExpanded, onDismissRequest = { targetExpanded = false }) {
-                            viewModel.supportedLanguages.forEach { lang ->
+                            viewModel.supportedTargetLanguages.forEach { lang ->
                                 DropdownMenuItem(
                                     text = { Text(lang.displayName) },
                                     onClick = {
@@ -140,31 +133,51 @@ fun TranslationScreen(
         }
 
         item {
-            SettingsCard(title = "Chuyển nhanh Google Dịch") {
+            SettingsCard(title = "Dịch trực tiếp trên thiết bị (Ngoại tuyến)") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = if (appInstalled) Icons.Default.CheckCircle else Icons.Default.Language,
+                        imageVector = if (previewState.isModelReady) Icons.Default.CheckCircle else Icons.Default.CloudDownload,
                         contentDescription = null,
-                        tint = if (appInstalled) IosGreen else MaterialTheme.colorScheme.primary
+                        tint = if (previewState.isModelReady) IosGreen else MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = if (appInstalled) {
-                            "Đã phát hiện ứng dụng Google Dịch trên máy — nút Dịch trên bàn phím sẽ mở trực tiếp ứng dụng."
+                        text = if (previewState.isModelReady) {
+                            "Gói ngôn ngữ ngoại tuyến đã sẵn sàng — thanh Dịch trên bàn phím hoạt động ngay không cần mạng."
                         } else {
-                            "Chưa cài ứng dụng Google Dịch — nút Dịch sẽ mở nhanh translate.google.com qua trình duyệt."
+                            "Gói ngôn ngữ sẽ tự động tải về (~30 MB) trong lần dịch đầu tiên, hoặc bạn có thể tải trước tại đây."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
+                if (!previewState.isModelReady) {
+                    OutlinedButton(
+                        onClick = viewModel::downloadSelectedTranslationModel,
+                        enabled = !previewState.isDownloading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("download_translate_model_button")
+                    ) {
+                        if (previewState.isDownloading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Đang tải gói ngôn ngữ…")
+                        } else {
+                            Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Tải trước gói ngôn ngữ ngoại tuyến")
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = sampleText,
                     onValueChange = { sampleText = it },
-                    label = { Text("Văn bản kiểm tra nhanh") },
+                    label = { Text("Văn bản thử dịch trực tiếp") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("translate_preview_input"),
@@ -172,14 +185,41 @@ fun TranslationScreen(
                 )
 
                 Button(
-                    onClick = { viewModel.launchGoogleTranslatePreview(sampleText) },
+                    onClick = { viewModel.runLiveTranslationPreview(sampleText) },
+                    enabled = !previewState.isTranslating && sampleText.isNotBlank(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("launch_google_translate_button")
+                        .testTag("run_live_translate_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Thử mở Google Dịch")
+                    if (previewState.isTranslating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Đang dịch…")
+                    } else {
+                        Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Thử dịch trên thiết bị")
+                    }
+                }
+
+                previewState.errorMessage?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (previewState.outputText.isNotBlank()) {
+                    Text(
+                        text = "Kết quả: ${previewState.outputText}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -187,7 +227,7 @@ fun TranslationScreen(
         item {
             SettingsCard(title = "Quyền riêng tư khi dịch") {
                 Text(
-                    "Bàn phím không tải gói từ điển nặng và không tự động gửi dữ liệu gõ lên mạng. Nội dung chỉ được chuyển sang Google Dịch khi bạn chủ động nhấn nút Mở Google Dịch.",
+                    "Văn bản được dịch trực tiếp trên thiết bị thông qua Google ML Kit On-Device Translation và đồng bộ ngay vào ô nhập mà không chuyển hướng sang ứng dụng khác. Kết nối mạng chỉ dùng để tải gói mô hình ngôn ngữ ngoại tuyến lần đầu.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -274,7 +314,7 @@ fun AboutScreen() {
                 Text("Phiên bản ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.titleMedium)
                 Text("Mã gói: ${BuildConfig.APPLICATION_ID}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(
-                    "Phiên bản Android tối thiểu: Android 8.0 (API 26). Xây dựng bằng Kotlin, Canvas IME, Jetpack Compose Material 3, Room, DataStore và chuyển nhanh Google Dịch.",
+                    "Phiên bản Android tối thiểu: Android 8.0 (API 26). Xây dựng bằng Kotlin, Canvas IME, Jetpack Compose Material 3, Room, DataStore và ML Kit On-Device Translation.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -285,7 +325,7 @@ fun AboutScreen() {
             SettingsCard(title = "Kiến trúc & Quyền riêng tư") {
                 Text(
                     "• Bộ gõ Telex/VNI thuần Kotlin mô phỏng quy tắc âm tiết và chuẩn hóa NFC theo OpenKey.\n" +
-                        "• Kiến trúc cục bộ: không analytics, không quảng cáo, không quyền INTERNET ngầm, không đồng bộ đám mây.\n" +
+                        "• Xử lý gõ phím và dịch trực tiếp trên thiết bị (ML Kit); quyền INTERNET chỉ dùng để tải gói mô hình ngôn ngữ ngoại tuyến theo yêu cầu, không analytics và không quảng cáo.\n" +
                         "• Đã tắt sao lưu đám mây (android:allowBackup=false) để bảo vệ bảng nhớ tạm và từ vựng cá nhân.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -67,10 +67,14 @@ import com.example.ime.view.QuickToolItem
 import com.example.ime.view.ToolbarTab
 import com.example.ime.view.TopToolbarView
 import com.example.ime.view.VoiceUiState
+import com.example.translation.LiveTranslationResult
+import com.example.translation.TranslationStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -137,10 +141,13 @@ class IosInputMethodService : InputMethodService() {
     private var recentEmojis: List<String> = emptyList()
     private var frequentEmojis: List<String> = emptyList()
 
-    // Translation handoff state
+    // Inline ML Kit live translation state
+    private var translateJob: Job? = null
     private var translateInput: String = ""
     private var translateOutput: String = ""
+    private var translateStatus: String? = null
     private var translateError: String? = null
+    private var lastSyncedTranslation: String = ""
 
     // Voice recognition state
     private var speechRecognizer: SpeechRecognizer? = null
@@ -378,6 +385,7 @@ class IosInputMethodService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         stopVoiceRecognition()
+        resetTranslateSession(clearDraft = false)
         commitComposingWord(learnWord = !isSensitiveField)
         keyboardView?.dismissPreview()
         inlineInputTarget = InlineInputTarget.NONE
@@ -386,6 +394,7 @@ class IosInputMethodService : InputMethodService() {
 
     override fun onFinishInput() {
         stopVoiceRecognition()
+        resetTranslateSession(clearDraft = true)
         resetComposingState()
         currentEditorInfo = null
         inlineInputTarget = InlineInputTarget.NONE
@@ -395,7 +404,11 @@ class IosInputMethodService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         keyboardView?.dismissPreview()
-        rootContainer?.let { ViewCompat.requestApplyInsets(it) }
+        rootContainer?.let { root ->
+            if (root.isAttachedToWindow) {
+                ViewCompat.requestApplyInsets(root)
+            }
+        }
         keyboardView?.requestLayout()
         refreshUi()
     }
@@ -427,11 +440,26 @@ class IosInputMethodService : InputMethodService() {
 
     override fun onDestroy() {
         previewHandler.removeCallbacksAndMessages(null)
+        translateJob?.cancel()
+        translateJob = null
+        keyboardView?.dismissPreview()
         stopVoiceRecognition()
         serviceScope.cancel()
+        app.translationManager.release()
         if (::feedbackController.isInitialized) {
             feedbackController.release()
         }
+        rootContainer = null
+        dockRow = null
+        keyboardCardContainer = null
+        floatingDragBar = null
+        floatingTitleText = null
+        floatingRecenterBtn = null
+        floatingCloseBtn = null
+        livePreviewBarView = null
+        topToolbarView = null
+        keyboardView = null
+        emojiPickerView = null
         super.onDestroy()
     }
 
@@ -518,8 +546,8 @@ class IosInputMethodService : InputMethodService() {
 
         val bgColor = when (preferences.themeMode) {
             ThemeMode.DARK -> "#1C1C1E".toColorInt()
-            ThemeMode.LIGHT -> "#D4D6DC".toColorInt()
-            ThemeMode.SYSTEM -> if (darkEffective) "#1C1C1E".toColorInt() else "#D4D6DC".toColorInt()
+            ThemeMode.LIGHT -> "#D1D3D9".toColorInt()
+            ThemeMode.SYSTEM -> if (darkEffective) "#1C1C1E".toColorInt() else "#D1D3D9".toColorInt()
         }
         val fgColor = if (darkEffective) "#FFFFFF".toColorInt() else "#111111".toColorInt()
 
@@ -687,6 +715,7 @@ class IosInputMethodService : InputMethodService() {
             targetLangName = app.translationManager.displayNameFor(preferences.translationTargetLang),
             translateInput = translateInput,
             translateOutput = translateOutput,
+            translateStatus = translateStatus,
             translateError = translateError,
             voiceState = voiceState,
             landscape = isLandscapeOrientation(),
@@ -1259,8 +1288,7 @@ class IosInputMethodService : InputMethodService() {
             lastSwipeCommittedLength = 0
             feedbackController.performKeyFeedback(preferences, isSpecialKey = true)
             if (inlineInputTarget == InlineInputTarget.TRANSLATE_SOURCE) {
-                inlineInputTarget = InlineInputTarget.NONE
-                launchGoogleTranslate()
+                insertAndFinalizeTranslation()
                 return
             }
             if (inlineInputTarget != InlineInputTarget.NONE) {
@@ -1363,6 +1391,7 @@ class IosInputMethodService : InputMethodService() {
                 val lastWord = translateInput.substringAfterLast(' ')
                 val prefix = translateInput.dropLast(lastWord.length)
                 translateInput = prefix + vietnameseEngine.processChar(lastWord, lastWord, ch, config).composedText
+                scheduleLiveTranslation(immediate = false)
             }
             InlineInputTarget.EMOJI_SEARCH -> {
                 emojiQuery += ch
@@ -1381,7 +1410,10 @@ class IosInputMethodService : InputMethodService() {
         when (inlineInputTarget) {
             InlineInputTarget.CLIPBOARD_SEARCH -> clipboardQuery += text
             InlineInputTarget.QUICK_TEXT_SEARCH -> quickTextQuery += text
-            InlineInputTarget.TRANSLATE_SOURCE -> translateInput += text
+            InlineInputTarget.TRANSLATE_SOURCE -> {
+                translateInput += text
+                scheduleLiveTranslation(immediate = false)
+            }
             InlineInputTarget.EMOJI_SEARCH -> {
                 emojiQuery += text
                 refreshEmojiPicker()
@@ -1395,7 +1427,10 @@ class IosInputMethodService : InputMethodService() {
         when (inlineInputTarget) {
             InlineInputTarget.CLIPBOARD_SEARCH -> clipboardQuery = TextTokenizer.dropLastGrapheme(clipboardQuery)
             InlineInputTarget.QUICK_TEXT_SEARCH -> quickTextQuery = TextTokenizer.dropLastGrapheme(quickTextQuery)
-            InlineInputTarget.TRANSLATE_SOURCE -> translateInput = TextTokenizer.dropLastGrapheme(translateInput)
+            InlineInputTarget.TRANSLATE_SOURCE -> {
+                translateInput = TextTokenizer.dropLastGrapheme(translateInput)
+                scheduleLiveTranslation(immediate = false)
+            }
             InlineInputTarget.EMOJI_SEARCH -> {
                 emojiQuery = TextTokenizer.dropLastGrapheme(emojiQuery)
                 refreshEmojiPicker()
@@ -1456,6 +1491,10 @@ class IosInputMethodService : InputMethodService() {
         override fun onCloseExpandedPanel() {
             feedbackController.performKeyFeedback(preferences, isSpecialKey = true)
             stopVoiceRecognition()
+            if (toolbarTab == ToolbarTab.TRANSLATE) {
+                closeTranslatePanel(finalize = true)
+                return
+            }
             toolbarTab = ToolbarTab.SUGGESTIONS
             toolbarCollapsed = !preferences.showToolbar
             inlineInputTarget = InlineInputTarget.NONE
@@ -1473,10 +1512,11 @@ class IosInputMethodService : InputMethodService() {
                 }
                 ToolbarTool.TRANSLATE -> {
                     if (preferences.directTranslateEnabled) {
-                        toolbarTab = ToolbarTab.TRANSLATE
-                        toolbarCollapsed = false
-                        inlineInputTarget = InlineInputTarget.NONE
-                        refreshToolbar()
+                        if (toolbarTab == ToolbarTab.TRANSLATE && !toolbarCollapsed) {
+                            closeTranslatePanel(finalize = true)
+                        } else {
+                            openTranslatePanel()
+                        }
                     }
                 }
                 ToolbarTool.FLOATING -> {
@@ -1644,29 +1684,51 @@ class IosInputMethodService : InputMethodService() {
         }
 
         override fun onTranslateSwapLanguages() {
+            val (nextSource, nextTarget) = app.translationManager.swapPair(
+                preferences.translationSourceLang,
+                preferences.translationTargetLang
+            )
             serviceScope.launch {
-                app.preferencesRepository.setTranslationLanguages(
-                    source = preferences.translationTargetLang,
-                    target = preferences.translationSourceLang
+                app.preferencesRepository.setTranslationLanguages(nextSource, nextTarget)
+            }
+            if (translateInput.isNotBlank()) {
+                scheduleLiveTranslation(
+                    immediate = true,
+                    sourceOverride = nextSource,
+                    targetOverride = nextTarget
                 )
             }
         }
 
         override fun onTranslateCycleSource() {
-            val langs = app.translationManager.supportedLanguages
+            val langs = app.translationManager.supportedSourceLanguages
             val idx = langs.indexOfFirst { it.code == preferences.translationSourceLang }
             val next = langs[(idx + 1) % langs.size]
             serviceScope.launch {
                 app.preferencesRepository.setTranslationLanguages(next.code, preferences.translationTargetLang)
             }
+            if (translateInput.isNotBlank()) {
+                scheduleLiveTranslation(
+                    immediate = true,
+                    sourceOverride = next.code,
+                    targetOverride = preferences.translationTargetLang
+                )
+            }
         }
 
         override fun onTranslateCycleTarget() {
-            val langs = app.translationManager.supportedLanguages
+            val langs = app.translationManager.supportedTargetLanguages
             val idx = langs.indexOfFirst { it.code == preferences.translationTargetLang }
             val next = langs[(idx + 1) % langs.size]
             serviceScope.launch {
                 app.preferencesRepository.setTranslationLanguages(preferences.translationSourceLang, next.code)
+            }
+            if (translateInput.isNotBlank()) {
+                scheduleLiveTranslation(
+                    immediate = true,
+                    sourceOverride = preferences.translationSourceLang,
+                    targetOverride = next.code
+                )
             }
         }
 
@@ -1678,13 +1740,27 @@ class IosInputMethodService : InputMethodService() {
                 if (txt.isNotBlank()) {
                     translateInput = txt
                     translateError = null
+                    inlineInputTarget = InlineInputTarget.TRANSLATE_SOURCE
                     refreshToolbar()
+                    scheduleLiveTranslation(immediate = true)
                 }
             }
         }
 
-        override fun onTranslateRunClicked() {
-            launchGoogleTranslate()
+        override fun onTranslateInsertClicked() {
+            insertAndFinalizeTranslation()
+        }
+
+        override fun onTranslateClearClicked() {
+            feedbackController.performKeyFeedback(preferences, isSpecialKey = true)
+            translateJob?.cancel()
+            translateInput = ""
+            translateOutput = ""
+            translateStatus = null
+            translateError = null
+            currentInputConnection?.let { syncTranslationToHost(it, "") }
+            inlineInputTarget = InlineInputTarget.TRANSLATE_SOURCE
+            refreshToolbar()
         }
 
         override fun onEditToolAction(action: EditToolAction) {
@@ -1775,30 +1851,172 @@ class IosInputMethodService : InputMethodService() {
         return full
     }
 
-    private fun launchGoogleTranslate() {
-        val textToSend = translateInput.trim().ifEmpty {
-            currentInputConnection?.getSelectedText(0)?.toString().orEmpty().trim()
+    private fun openTranslatePanel() {
+        stopVoiceRecognition()
+        commitComposingWord(learnWord = !isSensitiveField)
+        if (layoutMode == KeyboardLayoutMode.EMOJI) {
+            layoutMode = KeyboardLayoutMode.QWERTY
         }
-        when (val result = app.translationManager.openGoogleTranslate(
-            context = this,
-            text = textToSend,
-            sourceCode = preferences.translationSourceLang,
-            targetCode = preferences.translationTargetLang
-        )) {
-            com.example.translation.TranslateLaunchResult.OpenedApp -> {
-                translateError = null
-                translateOutput = "Đã chuyển văn bản sang ứng dụng Google Dịch"
-            }
-            com.example.translation.TranslateLaunchResult.OpenedWeb -> {
-                translateError = null
-                translateOutput = "Đã mở Google Dịch trên trình duyệt"
-            }
-            is com.example.translation.TranslateLaunchResult.Unavailable -> {
-                translateOutput = ""
-                translateError = result.message
-            }
+        val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty().trim()
+        if (translateInput.isEmpty() && selected.isNotEmpty()) {
+            translateInput = selected
+            lastSyncedTranslation = ""
         }
+        toolbarTab = ToolbarTab.TRANSLATE
+        toolbarCollapsed = false
+        inlineInputTarget = InlineInputTarget.TRANSLATE_SOURCE
+        translateError = null
+        refreshUi()
+        if (translateInput.isNotBlank()) {
+            scheduleLiveTranslation(immediate = true)
+        }
+    }
+
+    private fun closeTranslatePanel(finalize: Boolean) {
+        if (finalize) {
+            lastSyncedTranslation = ""
+        }
+        resetTranslateSession(clearDraft = finalize)
+        toolbarTab = ToolbarTab.SUGGESTIONS
+        toolbarCollapsed = !preferences.showToolbar
+        inlineInputTarget = InlineInputTarget.NONE
+        updateAutoCapState()
+        updateSuggestions()
+        refreshUi()
+    }
+
+    private fun resetTranslateSession(clearDraft: Boolean) {
+        translateJob?.cancel()
+        translateJob = null
+        translateStatus = null
+        translateError = null
+        lastSyncedTranslation = ""
+        if (clearDraft) {
+            translateInput = ""
+            translateOutput = ""
+        }
+    }
+
+    private fun scheduleLiveTranslation(
+        immediate: Boolean,
+        sourceOverride: String? = null,
+        targetOverride: String? = null
+    ) {
+        translateJob?.cancel()
+        val query = translateInput
+        if (query.isBlank()) {
+            translateOutput = ""
+            translateStatus = null
+            translateError = null
+            currentInputConnection?.let { syncTranslationToHost(it, "") }
+            refreshToolbar()
+            return
+        }
+
+        val src = sourceOverride ?: preferences.translationSourceLang
+        val dst = targetOverride ?: preferences.translationTargetLang
+        translateError = null
+        translateJob = serviceScope.launch {
+            if (!immediate) {
+                delay(400L)
+            }
+            if (translateInput != query) return@launch
+
+            val result = app.translationManager.translate(
+                text = query,
+                sourceCode = src,
+                targetCode = dst,
+                onStatus = { status ->
+                    translateStatus = when (status) {
+                        TranslationStatus.DOWNLOADING_MODEL -> getString(R.string.translate_downloading_model)
+                        TranslationStatus.TRANSLATING -> getString(R.string.translate_translating)
+                        TranslationStatus.IDLE -> null
+                    }
+                    refreshToolbar()
+                }
+            )
+            if (translateInput != query) return@launch
+            translateStatus = null
+
+            when (result) {
+                is LiveTranslationResult.Success -> {
+                    translateError = null
+                    translateOutput = result.translatedText
+                    currentInputConnection?.let { ic ->
+                        syncTranslationToHost(ic, result.translatedText)
+                    }
+                }
+                is LiveTranslationResult.Error -> {
+                    translateError = result.message
+                }
+            }
+            refreshToolbar()
+        }
+    }
+
+    private fun insertAndFinalizeTranslation() {
+        val currentQuery = translateInput.trim()
+        if (currentQuery.isEmpty()) {
+            closeTranslatePanel(finalize = true)
+            return
+        }
+        val readyText = translateOutput.trim()
+        if (readyText.isNotEmpty()) {
+            currentInputConnection?.let { ic ->
+                if (lastSyncedTranslation != readyText) {
+                    syncTranslationToHost(ic, readyText)
+                }
+            }
+            closeTranslatePanel(finalize = true)
+            return
+        }
+
+        // User tapped Insert before debounce finished: run immediately then commit
+        translateJob?.cancel()
+        val src = preferences.translationSourceLang
+        val dst = preferences.translationTargetLang
+        translateError = null
+        translateStatus = getString(R.string.translate_translating)
         refreshToolbar()
+        translateJob = serviceScope.launch {
+            val result = app.translationManager.translate(
+                text = currentQuery,
+                sourceCode = src,
+                targetCode = dst
+            )
+            translateStatus = null
+            when (result) {
+                is LiveTranslationResult.Success -> {
+                    translateError = null
+                    translateOutput = result.translatedText
+                    currentInputConnection?.let { ic ->
+                        syncTranslationToHost(ic, result.translatedText)
+                    }
+                    closeTranslatePanel(finalize = true)
+                }
+                is LiveTranslationResult.Error -> {
+                    translateError = result.message
+                    refreshToolbar()
+                }
+            }
+        }
+    }
+
+    internal fun syncTranslationToHost(ic: InputConnection, newText: String) {
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        if (lastSyncedTranslation.isNotEmpty()) {
+            val before = ic.getTextBeforeCursor(lastSyncedTranslation.length, 0)?.toString().orEmpty()
+            if (before == lastSyncedTranslation) {
+                ic.deleteSurroundingText(lastSyncedTranslation.length, 0)
+            }
+        }
+        if (newText.isNotEmpty()) {
+            ic.commitText(newText, 1)
+        }
+        ic.endBatchEdit()
+        lastSyncedTranslation = newText
+        refreshLivePreviewBar(ic)
     }
 
     private fun sendCtrlKey(ic: InputConnection, keyCode: Int, shift: Boolean) {

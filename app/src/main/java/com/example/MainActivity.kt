@@ -159,7 +159,7 @@ fun CompanionAppRoot(
         AppRoutes.TYPING -> "Kiểu gõ & Tiếng Việt"
         AppRoutes.SOUND_HAPTICS -> "Âm thanh & Rung phản hồi"
         AppRoutes.CLIPBOARD -> "Bảng nhớ tạm & Nhập nhanh"
-        AppRoutes.TRANSLATION -> "Google Dịch"
+        AppRoutes.TRANSLATION -> "Dịch trực tiếp"
         AppRoutes.PRIVACY -> "Quyền riêng tư & Bảo mật"
         AppRoutes.ABOUT -> "Thông tin & Giấy phép"
         else -> "IOS Keyboard"

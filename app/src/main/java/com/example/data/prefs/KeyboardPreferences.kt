@@ -46,7 +46,7 @@ enum class ToolbarTool(
     val description: String
 ) {
     CLIPBOARD("Bảng nhớ tạm", "Mở nhanh nội dung đã sao chép và mục đã ghim"),
-    TRANSLATE("Dịch", "Mở thanh chuyển nhanh sang Google Dịch"),
+    TRANSLATE("Dịch", "Dịch trực tiếp trên bàn phím bằng ML Kit"),
     EDIT_TOOLS("Chỉnh sửa", "Chọn hết, chép, cắt, dán và hoàn tác"),
     QUICK_TEXT("Văn bản nhanh", "Chèn nhanh mẫu câu và ghi chú đã lưu"),
     LANGUAGE("Ngôn ngữ", "Chuyển nhanh giữa Telex, VNI và Tiếng Anh"),
@@ -73,7 +73,7 @@ data class KeyboardPreferences(
     val keySpacingDp: Float = 4.5f,
     val keyCornerRadiusDp: Float = 11.0f,
     val showToolbar: Boolean = true,
-    val showNumberRow: Boolean = true,
+    val showNumberRow: Boolean = false,
     val showKeyHints: Boolean = true,
     val enableKeyFlicks: Boolean = true,
     val floatingMode: Boolean = false,
@@ -100,7 +100,7 @@ data class KeyboardPreferences(
     val clipboardHistoryEnabled: Boolean = true,
     val clipboardExpiration: ClipboardExpiration = ClipboardExpiration.SEVEN_DAYS,
     val personalizedLearningEnabled: Boolean = true,
-    val translationSourceLang: String = "vi",
+    val translationSourceLang: String = "auto",
     val translationTargetLang: String = "en",
     val livePreviewMode: LivePreviewMode = LivePreviewMode.AUTO_LANDSCAPE,
     val pinnedToolbarTools: List<ToolbarTool> = ToolbarTool.DEFAULT_PINNED
@@ -194,7 +194,7 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
                 keySpacingDp = (prefs[Keys.KEY_SPACING_DP] ?: 4.5f).coerceIn(2.0f, 8.0f),
                 keyCornerRadiusDp = (prefs[Keys.KEY_CORNER_RADIUS_DP] ?: 11.0f).coerceIn(4.0f, 14.0f),
                 showToolbar = prefs[Keys.SHOW_TOOLBAR] ?: true,
-                showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
+                showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: false,
                 showKeyHints = prefs[Keys.SHOW_KEY_HINTS] ?: true,
                 enableKeyFlicks = prefs[Keys.ENABLE_KEY_FLICKS] ?: true,
                 floatingMode = prefs[Keys.FLOATING_MODE] ?: false,
@@ -225,7 +225,7 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
                     runCatching { ClipboardExpiration.valueOf(it) }.getOrNull()
                 } ?: ClipboardExpiration.SEVEN_DAYS,
                 personalizedLearningEnabled = prefs[Keys.PERSONALIZED_LEARNING] ?: true,
-                translationSourceLang = prefs[Keys.TRANSLATION_SOURCE] ?: "vi",
+                translationSourceLang = prefs[Keys.TRANSLATION_SOURCE] ?: "auto",
                 translationTargetLang = prefs[Keys.TRANSLATION_TARGET] ?: "en",
                 livePreviewMode = resolvedLivePreview,
                 pinnedToolbarTools = pinnedTools

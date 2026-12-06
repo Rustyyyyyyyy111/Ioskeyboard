@@ -44,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -448,12 +450,17 @@ fun ClipboardAndQuickTextScreen(
         var title by remember(current) { mutableStateOf(current?.title.orEmpty()) }
         var content by remember(current) { mutableStateOf(current?.content.orEmpty()) }
         var category by remember(current) { mutableStateOf(current?.category ?: "Chung") }
+        val dialogFocusManager = LocalFocusManager.current
+        val dialogKeyboardController = LocalSoftwareKeyboardController.current
+        val dismissDialog = {
+            dialogFocusManager.clearFocus(force = true)
+            dialogKeyboardController?.hide()
+            showCreateDialog = false
+            editingSnippet = null
+        }
 
         AlertDialog(
-            onDismissRequest = {
-                showCreateDialog = false
-                editingSnippet = null
-            },
+            onDismissRequest = dismissDialog,
             title = { Text(if (current == null) "Thêm mẫu câu nhanh" else "Sửa mẫu câu nhanh") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -484,8 +491,7 @@ fun ClipboardAndQuickTextScreen(
                 Button(
                     onClick = {
                         viewModel.saveQuickText(current?.id ?: 0L, title, content, category)
-                        showCreateDialog = false
-                        editingSnippet = null
+                        dismissDialog()
                     },
                     enabled = content.isNotBlank(),
                     modifier = Modifier.testTag("save_quick_text_button")
@@ -494,10 +500,7 @@ fun ClipboardAndQuickTextScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    showCreateDialog = false
-                    editingSnippet = null
-                }) {
+                TextButton(onClick = dismissDialog) {
                     Text("Hủy")
                 }
             }

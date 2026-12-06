@@ -65,8 +65,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -117,13 +121,44 @@ fun HomeScreen(
     onNavigate: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var scratchpad by remember { mutableStateOf("") }
-    var passwordScratchpad by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var scratchpad by rememberSaveable { mutableStateOf("") }
+    var passwordScratchpad by rememberSaveable { mutableStateOf("") }
 
     val methodLabel = when (preferences.vietnameseMethod) {
         VietnameseMethod.TELEX -> "Telex"
         VietnameseMethod.VNI -> "VNI"
         VietnameseMethod.OFF -> "Tiếng Anh"
+    }
+
+    val openImeSettings: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    }
+    val openImePicker: () -> Unit = {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showInputMethodPicker()
+    }
+    val navigateWithCleanup: (String) -> Unit = { route ->
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        onNavigate(route)
+    }
+
+    val scratchpadSlot = remember {
+        movableContentOf<Modifier> { cardModifier ->
+            HomeScratchpadCard(
+                scratchpad = scratchpad,
+                onScratchpadChange = { scratchpad = it },
+                passwordScratchpad = passwordScratchpad,
+                onPasswordScratchpadChange = { passwordScratchpad = it },
+                modifier = cardModifier
+            )
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -154,26 +189,13 @@ fun HomeScreen(
                         HomeSetupCard(
                             imeStatus = imeStatus,
                             onRefreshStatus = onRefreshStatus,
-                            onOpenImeSettings = {
-                                context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                })
-                            },
-                            onSelectKeyboard = {
-                                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                imm?.showInputMethodPicker()
-                            },
+                            onOpenImeSettings = openImeSettings,
+                            onSelectKeyboard = openImePicker,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                     item {
-                        HomeScratchpadCard(
-                            scratchpad = scratchpad,
-                            onScratchpadChange = { scratchpad = it },
-                            passwordScratchpad = passwordScratchpad,
-                            onPasswordScratchpadChange = { passwordScratchpad = it },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        scratchpadSlot(Modifier.fillMaxWidth())
                     }
                 }
 
@@ -185,7 +207,7 @@ fun HomeScreen(
                 ) {
                     item {
                         HomeNavigationCard(
-                            onNavigate = onNavigate,
+                            onNavigate = navigateWithCleanup,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -212,15 +234,8 @@ fun HomeScreen(
                     HomeSetupCard(
                         imeStatus = imeStatus,
                         onRefreshStatus = onRefreshStatus,
-                        onOpenImeSettings = {
-                            context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            })
-                        },
-                        onSelectKeyboard = {
-                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                            imm?.showInputMethodPicker()
-                        },
+                        onOpenImeSettings = openImeSettings,
+                        onSelectKeyboard = openImePicker,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 600.dp)
@@ -228,12 +243,8 @@ fun HomeScreen(
                 }
 
                 item {
-                    HomeScratchpadCard(
-                        scratchpad = scratchpad,
-                        onScratchpadChange = { scratchpad = it },
-                        passwordScratchpad = passwordScratchpad,
-                        onPasswordScratchpadChange = { passwordScratchpad = it },
-                        modifier = Modifier
+                    scratchpadSlot(
+                        Modifier
                             .fillMaxWidth()
                             .widthIn(max = 600.dp)
                     )
@@ -241,7 +252,7 @@ fun HomeScreen(
 
                 item {
                     HomeNavigationCard(
-                        onNavigate = onNavigate,
+                        onNavigate = navigateWithCleanup,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 600.dp)
@@ -412,7 +423,7 @@ private fun HomeNavigationCard(
                 onNavigate(AppRoutes.CLIPBOARD)
             }
             NavDivider()
-            SettingsNavRow(Icons.Default.Translate, "Google Dịch", "Ngôn ngữ mặc định & chuyển nhanh Google Dịch", "nav_translation") {
+            SettingsNavRow(Icons.Default.Translate, "Dịch trực tiếp", "Cặp ngôn ngữ mặc định & gói dịch ML Kit ngoại tuyến", "nav_translation") {
                 onNavigate(AppRoutes.TRANSLATION)
             }
             NavDivider()
@@ -910,7 +921,7 @@ fun ToolbarCustomizerSection(
                             )
                             Text(
                                 text = if (translateDisabled) {
-                                    "Đang tắt trong Cài đặt Kiểu gõ (Google Dịch)"
+                                    "Đang tắt trong Cài đặt Kiểu gõ (Dịch trực tiếp)"
                                 } else {
                                     tool.description
                                 },
@@ -1057,14 +1068,15 @@ private fun KeyboardLivePreviewCard(
         (preferences.themeMode == ThemeMode.SYSTEM && systemDark)
     val bg = when (preferences.themeMode) {
         ThemeMode.DARK -> Color(0xFF1C1C1E)
-        ThemeMode.LIGHT -> Color(0xFFD4D6DC)
-        ThemeMode.SYSTEM -> if (systemDark) Color(0xFF1C1C1E) else Color(0xFFD4D6DC)
+        ThemeMode.LIGHT -> Color(0xFFD1D3D9)
+        ThemeMode.SYSTEM -> if (systemDark) Color(0xFF1C1C1E) else Color(0xFFD1D3D9)
     }
     val keyBg = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF)
-    val specialBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFB4B8C2)
+    val specialBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFAEB3BE)
+    val keyShadow = if (isDark) Color(0xFF0C0C0E) else Color(0xFF898D96)
     val textColor = if (isDark) Color.White else Color(0xFF111111)
     val blueAction = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-    val spaceBadge = if (preferences.vietnameseMethod == VietnameseMethod.OFF) "A" else "Việt"
+    val spaceBadge = if (preferences.vietnameseMethod == VietnameseMethod.OFF) "English" else "Tiếng Việt"
     val previewModifier = if (preferences.floatingMode) {
         Modifier.fillMaxWidth(0.90f)
     } else {
@@ -1193,6 +1205,7 @@ private fun KeyboardLivePreviewCard(
                     "1234567890".map { it.toString() to null },
                     keyBg,
                     textColor,
+                    keyShadow,
                     preferences,
                     previewKeyHeightDp,
                     previewCornerDp
@@ -1203,6 +1216,7 @@ private fun KeyboardLivePreviewCard(
                 "QWERTYUIOP".mapIndexed { idx, c -> c.toString() to if (preferences.showKeyHints) topHints[idx] else null },
                 keyBg,
                 textColor,
+                keyShadow,
                 preferences,
                 previewKeyHeightDp,
                 previewCornerDp
@@ -1220,6 +1234,7 @@ private fun KeyboardLivePreviewCard(
                         cornerHint = if (preferences.showKeyHints) midHints[idx] else null,
                         bg = keyBg,
                         fg = textColor,
+                        shadowColor = keyShadow,
                         prefs = preferences,
                         keyHeightDp = previewKeyHeightDp,
                         cornerRadiusDp = previewCornerDp,
@@ -1231,24 +1246,31 @@ private fun KeyboardLivePreviewCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(preferences.keySpacingDp.dp)
             ) {
-                PreviewKey("123", null, specialBg, textColor, preferences, previewKeyHeightDp, previewCornerDp, Modifier.weight(1.35f))
+                PreviewKey("?123", null, specialBg, textColor, keyShadow, preferences, previewKeyHeightDp, previewCornerDp, Modifier.weight(1.3f))
+                PreviewKey(",", null, keyBg, textColor, keyShadow, preferences, previewKeyHeightDp, previewCornerDp, Modifier.weight(0.85f))
+                PreviewKey("☺", null, specialBg, textColor, keyShadow, preferences, previewKeyHeightDp, previewCornerDp, Modifier.weight(0.9f))
+                PreviewKey("🌐", null, specialBg, textColor, keyShadow, preferences, previewKeyHeightDp, previewCornerDp, Modifier.weight(0.9f))
                 Box(
                     modifier = Modifier
-                        .weight(4.3f)
+                        .weight(3.5f)
                         .height(previewKeyHeightDp.dp)
+                        .background(keyShadow, RoundedCornerShape(previewCornerDp.dp))
+                        .padding(bottom = 1.dp)
                         .clip(RoundedCornerShape(previewCornerDp.dp))
-                        .background(keyBg)
-                        .padding(end = 8.dp, bottom = 4.dp),
-                    contentAlignment = Alignment.BottomEnd
+                        .background(keyBg),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = spaceBadge,
-                        color = textColor.copy(alpha = 0.65f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Medium
+                        color = textColor.copy(alpha = 0.68f),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                PreviewKey(">", null, blueAction, Color.White, preferences, previewKeyHeightDp, previewCornerDp, Modifier.weight(1.5f))
+                PreviewKey(".", null, keyBg, textColor, keyShadow, preferences, previewKeyHeightDp, previewCornerDp, Modifier.weight(0.85f))
+                PreviewKey(">", null, blueAction, Color.White, keyShadow, preferences, previewKeyHeightDp, previewCornerDp, Modifier.weight(1.4f))
             }
         }
     }
@@ -1285,6 +1307,7 @@ private fun PreviewKeyRow(
     labels: List<Pair<String, String?>>,
     bg: Color,
     fg: Color,
+    shadowColor: Color,
     prefs: KeyboardPreferences,
     keyHeightDp: Float,
     cornerRadiusDp: Float
@@ -1294,7 +1317,7 @@ private fun PreviewKeyRow(
         horizontalArrangement = Arrangement.spacedBy(prefs.keySpacingDp.dp)
     ) {
         labels.forEach { (label, hint) ->
-            PreviewKey(label, hint, bg, fg, prefs, keyHeightDp, cornerRadiusDp, Modifier.weight(1f))
+            PreviewKey(label, hint, bg, fg, shadowColor, prefs, keyHeightDp, cornerRadiusDp, Modifier.weight(1f))
         }
     }
 }
@@ -1305,6 +1328,7 @@ private fun PreviewKey(
     cornerHint: String?,
     bg: Color,
     fg: Color,
+    shadowColor: Color,
     prefs: KeyboardPreferences,
     keyHeightDp: Float,
     cornerRadiusDp: Float,
@@ -1314,6 +1338,8 @@ private fun PreviewKey(
     Box(
         modifier = modifier
             .height(keyHeightDp.dp)
+            .background(shadowColor, shape)
+            .padding(bottom = 1.dp)
             .clip(shape)
             .background(bg)
     ) {
@@ -1327,11 +1353,17 @@ private fun PreviewKey(
                     .padding(top = 1.dp, end = 2.dp)
             )
         }
+        val baseFont = when {
+            label.length >= 4 -> if (keyHeightDp < 28f) 9.sp else 10.5.sp
+            keyHeightDp < 28f -> (11.5f * prefs.keySizeScale).sp
+            else -> (13.5f * prefs.keySizeScale).sp
+        }
         Text(
             text = label,
             color = fg,
-            fontSize = ((if (keyHeightDp < 28f) 11.5f else 13.5f) * prefs.keySizeScale).sp,
+            fontSize = baseFont,
             fontWeight = FontWeight.Normal,
+            maxLines = 1,
             modifier = Modifier.align(Alignment.Center)
         )
     }

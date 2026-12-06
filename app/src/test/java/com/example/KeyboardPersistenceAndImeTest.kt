@@ -40,7 +40,7 @@ import com.example.ime.view.QuickToolItem
 import com.example.ime.view.ToolbarTab
 import com.example.ime.view.TopToolbarView
 import com.example.ime.view.VoiceUiState
-import com.example.translation.TranslateLaunchResult
+import com.example.translation.LiveTranslationResult
 import com.example.translation.TranslationManager
 import com.example.ui.SettingsViewModel
 import kotlinx.coroutines.flow.first
@@ -157,11 +157,13 @@ class KeyboardPersistenceAndImeTest {
         val dataStore = PreferenceDataStoreFactory.create(produceFile = { tempFile })
         val prefsRepo = PreferencesRepository(dataStore)
 
-        // Default launch state: SYSTEM theme + number row enabled + 4 default Gboard icons
+        // Default launch state: SYSTEM theme + 3-row Gboard layout (number row OFF) + auto translate + 4 default Gboard icons
         val initial = prefsRepo.preferencesFlow.first()
         assertEquals(ThemeMode.SYSTEM, initial.themeMode)
         assertEquals(3, ThemeMode.entries.size)
-        assertTrue(initial.showNumberRow)
+        assertFalse(initial.showNumberRow)
+        assertEquals("auto", initial.translationSourceLang)
+        assertEquals("en", initial.translationTargetLang)
         assertTrue(initial.showKeyHints)
         assertFalse(initial.floatingMode)
         assertEquals(LivePreviewMode.AUTO_LANDSCAPE, initial.livePreviewMode)
@@ -181,6 +183,8 @@ class KeyboardPersistenceAndImeTest {
 
         prefsRepo.setThemeMode(ThemeMode.LIGHT)
         prefsRepo.setVietnameseMethod(VietnameseMethod.VNI)
+        prefsRepo.setShowNumberRow(true)
+        assertTrue(prefsRepo.preferencesFlow.first().showNumberRow)
         prefsRepo.setShowNumberRow(false)
         prefsRepo.setEnableKeyFlicks(false)
         prefsRepo.setMathResultsEnabled(false)
@@ -425,21 +429,85 @@ class KeyboardPersistenceAndImeTest {
     }
 
     @Test
-    fun `google translate handoff uri intent and unavailable fallback`() {
+    fun `gboard 3 row qwerty layout shows digit first popups and bottom row key order`() {
+        val rows = com.example.ime.layout.KeyboardLayouts.buildRows(
+            mode = com.example.ime.layout.KeyboardLayoutMode.QWERTY,
+            fieldHint = com.example.ime.layout.FieldLayoutHint.STANDARD,
+            showNumberRow = false,
+            actionLabel = "Gửi",
+            spaceLabel = "Tiếng Việt",
+            showGlobeKey = true
+        )
+        assertEquals(4, rows.size)
+
+        val topRow = rows[0]
+        assertEquals(10, topRow.size)
+        assertEquals("1", topRow[0].secondaryHint)
+        assertEquals("0", topRow[9].secondaryHint)
+        assertEquals(listOf("1"), topRow[0].alternatives)
+        assertEquals("3", topRow[2].alternatives.first())
+        assertTrue(topRow[2].alternatives.contains("ê"))
+        assertEquals("9", topRow[8].alternatives.first())
+        assertTrue(topRow[8].alternatives.contains("ơ"))
+
+        val bottomRow = rows.last()
+        assertEquals(
+            listOf(
+                com.example.ime.layout.KeyType.MODE_NUMBERS,
+                com.example.ime.layout.KeyType.CHARACTER,
+                com.example.ime.layout.KeyType.EMOJI,
+                com.example.ime.layout.KeyType.GLOBE,
+                com.example.ime.layout.KeyType.SPACE,
+                com.example.ime.layout.KeyType.CHARACTER,
+                com.example.ime.layout.KeyType.ACTION
+            ),
+            bottomRow.map { it.type }
+        )
+        assertEquals("?123", bottomRow[0].label)
+        assertEquals(1.3f, bottomRow[0].weight, 0.01f)
+        assertEquals(",", bottomRow[1].label)
+        assertEquals("Tiếng Việt", bottomRow[4].label)
+        assertEquals(".", bottomRow[5].label)
+        assertTrue(bottomRow[5].alternatives.containsAll(listOf("?", "!", ",", "'", "-", ":")))
+        assertEquals(1.4f, bottomRow[6].weight, 0.01f)
+    }
+
+    @Test
+    fun `mlkit translation manager resolves auto language swaps cleanly and syncs target field in place`(): Unit = kotlinx.coroutines.runBlocking {
         val manager = TranslationManager()
-        val uri = manager.buildTranslateWebUri("Xin chào", "vi", "en")
-        assertEquals("https", uri.scheme)
-        assertEquals("translate.google.com", uri.host)
-        assertEquals("vi", uri.getQueryParameter("sl"))
-        assertEquals("en", uri.getQueryParameter("tl"))
-        assertEquals("Xin chào", uri.getQueryParameter("text"))
+        assertEquals("vi", manager.resolveSourceLanguage("Xin chào bạn khỏe không", "auto", "en"))
+        assertEquals("en", manager.resolveSourceLanguage("Hello good morning", "auto", "vi"))
+        assertEquals("ja", manager.resolveSourceLanguage("こんにちは", "auto", "en"))
+        assertEquals("zh", manager.resolveSourceLanguage("你好世界", "auto", "en"))
+        assertEquals("ko", manager.resolveSourceLanguage("안녕하세요", "auto", "en"))
 
-        val appIntent = manager.createAppIntent("Xin chào", "vi", "en")
-        assertEquals(TranslationManager.GOOGLE_TRANSLATE_PACKAGE, appIntent.`package`)
+        assertEquals("en" to "vi", manager.swapPair("auto", "en"))
+        assertEquals("en" to "vi", manager.swapPair("vi", "en"))
 
-        // In bare Robolectric environment with no Google Translate or browser resolved, fails gracefully
-        val outcome = manager.openGoogleTranslate(context, "Xin chào", "vi", "en")
-        assertTrue(outcome is TranslateLaunchResult.Unavailable)
+        // Same-language fast path resolves immediately without network/model calls
+        val sameLang = manager.translate("Hello", "en", "en")
+        assertTrue(sameLang is LiveTranslationResult.Success)
+        assertEquals("Hello", (sameLang as LiveTranslationResult.Success).translatedText)
+
+        // Tracked live-sync replaces only active translated span in host InputConnection
+        val controller = Robolectric.buildService(IosInputMethodService::class.java).create()
+        val service = controller.get()
+        service.onCreateInputView()
+        val editText = android.widget.EditText(context)
+        editText.setText("Ghi chú: ")
+        editText.setSelection(editText.text.length)
+        val ic = editText.onCreateInputConnection(EditorInfo())!!
+
+        service.syncTranslationToHost(ic, "Hello")
+        assertEquals("Ghi chú: Hello", editText.text.toString())
+
+        service.syncTranslationToHost(ic, "Hello world")
+        assertEquals("Ghi chú: Hello world", editText.text.toString())
+
+        service.syncTranslationToHost(ic, "")
+        assertEquals("Ghi chú: ", editText.text.toString())
+
+        controller.destroy()
     }
 
     @Test
@@ -820,7 +888,8 @@ class KeyboardPersistenceAndImeTest {
             override fun onTranslateCycleSource() = Unit
             override fun onTranslateCycleTarget() = Unit
             override fun onTranslatePasteClicked() = Unit
-            override fun onTranslateRunClicked() = Unit
+            override fun onTranslateInsertClicked() = Unit
+            override fun onTranslateClearClicked() = Unit
             override fun onEditToolAction(action: com.example.ime.view.EditToolAction) = Unit
             override fun onQuickTextInsert(snippet: QuickTextSnippet) = Unit
             override fun onOpenSettings() = Unit

@@ -60,12 +60,17 @@ object KeyboardLayouts {
     )
 
     private val ALT_MAP: Map<Char, List<String>> = mapOf(
+        'q' to listOf("1"),
+        'w' to listOf("2"),
+        'e' to listOf("3", "è", "é", "ẻ", "ẽ", "ẹ", "ê"),
+        'r' to listOf("4"),
+        't' to listOf("5"),
+        'y' to listOf("6", "ỳ", "ý", "ỷ", "ỹ", "ỵ"),
+        'u' to listOf("7", "ù", "ú", "ủ", "ũ", "ụ", "ư"),
+        'i' to listOf("8", "ì", "í", "ỉ", "ĩ", "ị"),
+        'o' to listOf("9", "ò", "ó", "ỏ", "õ", "ọ", "ô", "ơ"),
+        'p' to listOf("0"),
         'a' to listOf("à", "á", "ả", "ã", "ạ", "ă", "â"),
-        'e' to listOf("è", "é", "ẻ", "ẽ", "ẹ", "ê"),
-        'i' to listOf("ì", "í", "ỉ", "ĩ", "ị"),
-        'o' to listOf("ò", "ó", "ỏ", "õ", "ọ", "ô", "ơ"),
-        'u' to listOf("ù", "ú", "ủ", "ũ", "ụ", "ư"),
-        'y' to listOf("ỳ", "ý", "ỷ", "ỹ", "ỵ"),
         'd' to listOf("đ"),
         'c' to listOf("ç"),
         'n' to listOf("ñ"),
@@ -76,7 +81,8 @@ object KeyboardLayouts {
         '$' to listOf("₫", "€", "£", "¥", "¢"),
         '&' to listOf("§"),
         '"' to listOf("“", "”", "«", "»"),
-        '.' to listOf("…", "?", "!", "@", "_"),
+        ',' to listOf(";", ":", "\"", "'", "-", "!"),
+        '.' to listOf("?", "!", ",", "'", "-", ":", "…"),
         '?' to listOf("¿"),
         '!' to listOf("¡"),
         '\'' to listOf("‘", "’", "`")
@@ -146,31 +152,30 @@ object KeyboardLayouts {
         )
 
         val bottomRow = mutableListOf<KeySpec>()
-        bottomRow.add(KeySpec("123", type = KeyType.MODE_NUMBERS, weight = 1.35f))
+        bottomRow.add(KeySpec("?123", type = KeyType.MODE_NUMBERS, weight = 1.3f))
+        bottomRow.add(charKey(',', weight = 0.85f))
+        bottomRow.add(KeySpec("emoji", type = KeyType.EMOJI, weight = 0.9f))
         if (showGlobeKey) {
-            bottomRow.add(KeySpec("emoji", type = KeyType.EMOJI, weight = 1.1f))
-            bottomRow.add(KeySpec("globe", type = KeyType.GLOBE, weight = 1.0f))
-        } else {
-            bottomRow.add(KeySpec("emoji", type = KeyType.EMOJI, weight = 1.3f))
+            bottomRow.add(KeySpec("globe", type = KeyType.GLOBE, weight = 0.9f))
         }
 
         when (fieldHint) {
             FieldLayoutHint.EMAIL -> {
-                bottomRow.add(KeySpec(spaceLabel, type = KeyType.SPACE, weight = 3.0f, isSpecialStyle = false))
-                bottomRow.add(charKey('@', weight = 1.05f))
-                bottomRow.add(charKey('.', weight = 1.05f))
+                bottomRow.add(KeySpec(spaceLabel, type = KeyType.SPACE, weight = 2.45f, isSpecialStyle = false))
+                bottomRow.add(charKey('@', weight = 0.85f))
+                bottomRow.add(charKey('.', weight = 0.85f))
             }
             FieldLayoutHint.URL -> {
-                bottomRow.add(KeySpec(spaceLabel, type = KeyType.SPACE, weight = 2.8f, isSpecialStyle = false))
-                bottomRow.add(charKey('/', weight = 1.05f))
-                bottomRow.add(charKey('.', weight = 1.05f))
+                bottomRow.add(KeySpec(spaceLabel, type = KeyType.SPACE, weight = 2.45f, isSpecialStyle = false))
+                bottomRow.add(charKey('/', weight = 0.85f))
+                bottomRow.add(charKey('.', weight = 0.85f))
             }
             else -> {
-                bottomRow.add(KeySpec(spaceLabel, type = KeyType.SPACE, weight = 4.5f, isSpecialStyle = false))
-                bottomRow.add(charKey('.', weight = 0.95f))
+                bottomRow.add(KeySpec(spaceLabel, type = KeyType.SPACE, weight = 3.5f, isSpecialStyle = false))
+                bottomRow.add(charKey('.', weight = 0.85f))
             }
         }
-        bottomRow.add(KeySpec(actionLabel, type = KeyType.ACTION, weight = 1.75f))
+        bottomRow.add(KeySpec(actionLabel, type = KeyType.ACTION, weight = 1.4f))
         rows.add(bottomRow)
         return rows
     }

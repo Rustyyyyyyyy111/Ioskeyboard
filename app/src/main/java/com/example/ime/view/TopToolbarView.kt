@@ -92,7 +92,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         fun onTranslateCycleSource()
         fun onTranslateCycleTarget()
         fun onTranslatePasteClicked()
-        fun onTranslateRunClicked()
+        fun onTranslateInsertClicked()
+        fun onTranslateClearClicked()
         fun onEditToolAction(action: EditToolAction)
         fun onQuickTextInsert(snippet: QuickTextSnippet)
         fun onOpenSettings()
@@ -125,10 +126,11 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private var quickTexts: List<QuickTextSnippet> = emptyList()
     private var quickTextQuery: String = ""
 
-    private var translateSourceName: String = "Tiếng Việt"
+    private var translateSourceName: String = "Tự động"
     private var translateTargetName: String = "Tiếng Anh"
     private var translateInputText: String = ""
     private var translateOutputText: String = ""
+    private var translateStatusText: String? = null
     private var translateError: String? = null
     private var voiceState: VoiceUiState = VoiceUiState()
 
@@ -312,20 +314,30 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private val translatePasteBtn = TextView(context).apply {
         text = "Dán"
         textSize = 12f
-        setPadding(dp(10), dp(6), dp(10), dp(6))
+        setPadding(dp(9), dp(5), dp(9), dp(5))
+        tag = "translate_paste_btn"
         setOnClickListener { listener?.onTranslatePasteClicked() }
     }
+    private val translateClearBtn = TextView(context).apply {
+        text = "Xóa"
+        textSize = 12f
+        setPadding(dp(9), dp(5), dp(9), dp(5))
+        tag = "translate_clear_btn"
+        setOnClickListener { listener?.onTranslateClearClicked() }
+    }
     private val translateActionBtn = TextView(context).apply {
-        text = context.getString(R.string.translate_open_google)
+        text = context.getString(R.string.translate_insert)
         textSize = 12f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        setPadding(dp(12), dp(6), dp(12), dp(6))
-        setOnClickListener { listener?.onTranslateRunClicked() }
+        setPadding(dp(12), dp(5), dp(12), dp(5))
+        tag = "translate_insert_btn"
+        setOnClickListener { listener?.onTranslateInsertClicked() }
     }
     private val translateResultText = TextView(context).apply {
         textSize = 12.5f
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
+        tag = "translate_result_text"
     }
 
     // Tools + Quick Text panel
@@ -441,9 +453,12 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         langRow.addView(langSwapBtn)
         langRow.addView(langTargetBtn)
         langRow.addView(View(context), LayoutParams(0, 1, 1f))
+        langRow.addView(translateClearBtn, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            rightMargin = dp(4)
+        })
         langRow.addView(translatePasteBtn)
         langRow.addView(translateActionBtn, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(6)
+            leftMargin = dp(5)
         })
         translatePanel.addView(langRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -516,6 +531,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         targetLangName: String,
         translateInput: String,
         translateOutput: String,
+        translateStatus: String? = null,
         translateError: String?,
         voiceState: VoiceUiState,
         landscape: Boolean = false,
@@ -546,6 +562,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         this.translateTargetName = targetLangName
         this.translateInputText = translateInput
         this.translateOutputText = translateOutput
+        this.translateStatusText = translateStatus
         this.translateError = translateError
         this.voiceState = voiceState
         this.isLandscape = landscape
@@ -642,9 +659,9 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private fun renderCurrentState() {
         val dark = effectiveDark()
 
-        val bg = if (dark) "#1C1C1E".toColorInt() else "#D4D6DC".toColorInt()
+        val bg = if (dark) "#1C1C1E".toColorInt() else "#D1D3D9".toColorInt()
         val cardBg = if (dark) "#2C2C2E".toColorInt() else "#FFFFFF".toColorInt()
-        val subtleBg = if (dark) "#3A3A3C".toColorInt() else "#C4C8D0".toColorInt()
+        val subtleBg = if (dark) "#3A3A3C".toColorInt() else "#BFC4CE".toColorInt()
         val fg = if (dark) "#FFFFFF".toColorInt() else "#111111".toColorInt()
         val muted = if (dark) "#AEAEB2".toColorInt() else "#4B5563".toColorInt()
         val accent = if (dark) "#0A84FF".toColorInt() else "#007AFF".toColorInt()
@@ -1131,17 +1148,30 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
             setColor(cardBg)
             cornerRadius = dp(8).toFloat()
         }
+
+        translateClearBtn.visibility = if (translateInputText.isNotEmpty()) VISIBLE else GONE
+        translateClearBtn.setTextColor(fg)
+        translateClearBtn.background = GradientDrawable().apply {
+            setColor(subtleBg)
+            cornerRadius = dp(8).toFloat()
+        }
+
         translatePasteBtn.setTextColor(fg)
         translatePasteBtn.background = GradientDrawable().apply {
             setColor(subtleBg)
             cornerRadius = dp(8).toFloat()
         }
-        translateActionBtn.text = context.getString(R.string.translate_open_google)
-        translateActionBtn.setTextColor("#FFFFFF".toColorInt())
+
+        val canInsert = translateOutputText.isNotBlank() || translateInputText.isNotBlank()
+        translateActionBtn.text = context.getString(R.string.translate_insert)
+        translateActionBtn.setTextColor(if (canInsert) "#FFFFFF".toColorInt() else muted)
         translateActionBtn.background = GradientDrawable().apply {
-            setColor(accent)
+            setColor(if (canInsert) accent else subtleBg)
             cornerRadius = dp(8).toFloat()
         }
+
+        translateInputBox.maxLines = if (isLandscape) 1 else 2
+        translateResultText.maxLines = if (isLandscape) 1 else 2
 
         val focused = activeInlineTarget == InlineInputTarget.TRANSLATE_SOURCE
         translateInputBox.text = when {
@@ -1157,15 +1187,24 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         }
 
         val err = translateError
-        if (err != null) {
-            translateResultText.text = err
-            translateResultText.setTextColor("#FF3B30".toColorInt())
-        } else if (translateOutputText.isNotEmpty()) {
-            translateResultText.text = translateOutputText
-            translateResultText.setTextColor(accent)
-        } else {
-            translateResultText.text = context.getString(R.string.translate_handoff_hint)
-            translateResultText.setTextColor(muted)
+        val status = translateStatusText
+        when {
+            err != null -> {
+                translateResultText.text = err
+                translateResultText.setTextColor("#FF3B30".toColorInt())
+            }
+            status != null -> {
+                translateResultText.text = status
+                translateResultText.setTextColor(muted)
+            }
+            translateOutputText.isNotEmpty() -> {
+                translateResultText.text = "→ $translateOutputText"
+                translateResultText.setTextColor(accent)
+            }
+            else -> {
+                translateResultText.text = context.getString(R.string.translate_live_hint)
+                translateResultText.setTextColor(muted)
+            }
         }
     }
 

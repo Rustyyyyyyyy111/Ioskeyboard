@@ -16,15 +16,17 @@
     <string name="action_done">Xong</string>
     <string name="action_return">Xuống dòng</string>
 
-    <string name="key_space_vi">Việt</string>
-    <string name="key_space_en">A</string>
+    <string name="key_space_vi">Tiếng Việt</string>
+    <string name="key_space_en">English</string>
     <string name="trackpad_hint">Bàn di — Trượt để chuyển con trỏ</string>
     <string name="password_privacy_notice">Chế độ riêng tư: Tạm dừng gợi ý &amp; bảng nhớ tạm</string>
     <string name="clipboard_empty">Chưa có mục nào được lưu</string>
     <string name="clipboard_search_hint">Tìm trong bảng nhớ tạm…</string>
-    <string name="translate_input_hint">Nhập hoặc dán văn bản cần dịch…</string>
-    <string name="translate_open_google">Mở Google Dịch</string>
-    <string name="translate_handoff_hint">Mở nhanh ứng dụng Google Dịch hoặc trình duyệt web; văn bản đang gõ được giữ nguyên.</string>
+    <string name="translate_input_hint">Gõ hoặc dán để dịch trực tiếp…</string>
+    <string name="translate_insert">Chèn</string>
+    <string name="translate_live_hint">Dịch trực tiếp trên thiết bị (ML Kit) và đồng bộ ngay vào ô nhập.</string>
+    <string name="translate_downloading_model">Đang tải gói ngôn ngữ ngoại tuyến…</string>
+    <string name="translate_translating">Đang dịch…</string>
     <string name="voice_listening">Đang nghe…</string>
     <string name="voice_done">Xong</string>
     <string name="voice_cancel">Hủy</string>

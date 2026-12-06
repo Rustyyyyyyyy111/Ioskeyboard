@@ -18,19 +18,28 @@ import com.example.data.prefs.ToolbarTool
 import com.example.data.prefs.VietnameseMethod
 import com.example.ime.IosInputMethodService
 import com.example.ime.feedback.FeedbackController
-import com.example.translation.TranslateLaunchResult
+import com.example.translation.LiveTranslationResult
 import com.example.translation.TranslationLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class ImeRegistrationStatus(
     val isEnabled: Boolean = false,
     val isDefault: Boolean = false
+)
+
+data class TranslationPreviewState(
+    val isModelReady: Boolean = false,
+    val isDownloading: Boolean = false,
+    val isTranslating: Boolean = false,
+    val outputText: String = "",
+    val errorMessage: String? = null
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -62,10 +71,23 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
-    val supportedLanguages: List<TranslationLanguage> = translationManager.supportedLanguages
+    private val _translationPreview = MutableStateFlow(TranslationPreviewState())
+    val translationPreview: StateFlow<TranslationPreviewState> = _translationPreview.asStateFlow()
+
+    val supportedSourceLanguages: List<TranslationLanguage> = translationManager.supportedSourceLanguages
+    val supportedTargetLanguages: List<TranslationLanguage> = translationManager.supportedTargetLanguages
 
     init {
         refreshImeStatus()
+        viewModelScope.launch {
+            preferences.collectLatest { prefs ->
+                val ready = translationManager.isLanguagePairReady(
+                    prefs.translationSourceLang,
+                    prefs.translationTargetLang
+                )
+                _translationPreview.value = _translationPreview.value.copy(isModelReady = ready)
+            }
+        }
     }
 
     fun refreshImeStatus() {
@@ -84,24 +106,77 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         _imeStatus.value = ImeRegistrationStatus(isEnabled = enabled, isDefault = isDefault)
     }
 
-    fun launchGoogleTranslatePreview(text: String) {
+    fun downloadSelectedTranslationModel() {
         val prefs = preferences.value
-        when (val result = translationManager.openGoogleTranslate(
-            context = getApplication(),
-            text = text,
-            sourceCode = prefs.translationSourceLang,
-            targetCode = prefs.translationTargetLang
-        )) {
-            TranslateLaunchResult.OpenedApp -> {
-                _statusMessage.value = "Đã mở ứng dụng Google Dịch"
-            }
-            TranslateLaunchResult.OpenedWeb -> {
-                _statusMessage.value = "Đã mở Google Dịch trên trình duyệt"
-            }
-            is TranslateLaunchResult.Unavailable -> {
-                _statusMessage.value = result.message
+        viewModelScope.launch {
+            _translationPreview.value = _translationPreview.value.copy(
+                isDownloading = true,
+                errorMessage = null
+            )
+            val result = translationManager.downloadLanguagePairIfNeeded(
+                prefs.translationSourceLang,
+                prefs.translationTargetLang
+            )
+            val ready = translationManager.isLanguagePairReady(
+                prefs.translationSourceLang,
+                prefs.translationTargetLang
+            )
+            _translationPreview.value = _translationPreview.value.copy(
+                isDownloading = false,
+                isModelReady = ready,
+                errorMessage = if (result.isFailure) {
+                    "Chưa tải được gói ngôn ngữ ngoại tuyến. Kiểm tra mạng và thử lại."
+                } else {
+                    null
+                }
+            )
+            if (result.isSuccess) {
+                _statusMessage.value = "Gói ngôn ngữ ngoại tuyến đã sẵn sàng"
             }
         }
+    }
+
+    fun runLiveTranslationPreview(sampleText: String) {
+        val prefs = preferences.value
+        viewModelScope.launch {
+            _translationPreview.value = _translationPreview.value.copy(
+                isTranslating = true,
+                errorMessage = null
+            )
+            when (val res = translationManager.translate(
+                text = sampleText,
+                sourceCode = prefs.translationSourceLang,
+                targetCode = prefs.translationTargetLang
+            )) {
+                is LiveTranslationResult.Success -> {
+                    val ready = translationManager.isLanguagePairReady(
+                        prefs.translationSourceLang,
+                        prefs.translationTargetLang
+                    )
+                    _translationPreview.value = _translationPreview.value.copy(
+                        isTranslating = false,
+                        isModelReady = ready,
+                        outputText = res.translatedText,
+                        errorMessage = null
+                    )
+                }
+                is LiveTranslationResult.Error -> {
+                    _translationPreview.value = _translationPreview.value.copy(
+                        isTranslating = false,
+                        errorMessage = res.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun swapTranslationLanguages() {
+        val prefs = preferences.value
+        val (nextSource, nextTarget) = translationManager.swapPair(
+            prefs.translationSourceLang,
+            prefs.translationTargetLang
+        )
+        setTranslationLanguages(nextSource, nextTarget)
     }
 
     fun clearStatusMessage() {

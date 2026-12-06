@@ -111,6 +111,8 @@ class IosKeyboardView(context: Context) : View(context) {
     }
     private val swipePath = Path()
     private val drawRect = RectF()
+    private val keyShadowRect = RectF()
+    private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val popupRect = RectF()
     private val popupShadowRect = RectF()
     private val popupShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -118,12 +120,13 @@ class IosKeyboardView(context: Context) : View(context) {
     private val popupHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconPath = Path()
 
-    // Theme colors
-    private var colorBackground = "#D4D6DC".toColorInt()
+    // Theme colors (authentic iOS palette)
+    private var colorBackground = "#D1D3D9".toColorInt()
     private var colorLetterKey = "#FFFFFF".toColorInt()
     private var colorLetterPressed = "#E5E7EB".toColorInt()
-    private var colorSpecialKey = "#B4B8C2".toColorInt()
-    private var colorSpecialPressed = "#9DA2AE".toColorInt()
+    private var colorSpecialKey = "#AEB3BE".toColorInt()
+    private var colorSpecialPressed = "#969CA8".toColorInt()
+    private var colorKeyShadow = "#898D96".toColorInt()
     private var colorKeyBorder = "#00000000".toColorInt()
     private var colorText = "#111111".toColorInt()
     private var colorSubtleText = "#525866".toColorInt()
@@ -295,6 +298,7 @@ class IosKeyboardView(context: Context) : View(context) {
                 colorLetterPressed = "#58585B".toColorInt()
                 colorSpecialKey = "#2C2C2E".toColorInt()
                 colorSpecialPressed = "#464649".toColorInt()
+                colorKeyShadow = "#0C0C0E".toColorInt()
                 colorKeyBorder = "#00000000".toColorInt()
                 hasKeyBorder = false
                 colorText = "#FFFFFF".toColorInt()
@@ -309,12 +313,13 @@ class IosKeyboardView(context: Context) : View(context) {
                 popupHighlightPaint.color = "#0A84FF".toColorInt()
             }
             ThemeMode.SYSTEM, ThemeMode.LIGHT -> {
-                colorBackground = "#D4D6DC".toColorInt()
+                colorBackground = "#D1D3D9".toColorInt()
                 colorLetterKey = "#FFFFFF".toColorInt()
                 colorLetterPressed = "#EBEDF2".toColorInt()
-                colorSpecialKey = "#B4B8C2".toColorInt()
-                colorSpecialPressed = "#9DA2AE".toColorInt()
-                colorKeyBorder = "#14111111".toColorInt()
+                colorSpecialKey = "#AEB3BE".toColorInt()
+                colorSpecialPressed = "#969CA8".toColorInt()
+                colorKeyShadow = "#898D96".toColorInt()
+                colorKeyBorder = "#10111111".toColorInt()
                 hasKeyBorder = true
                 colorText = "#111111".toColorInt()
                 colorSubtleText = "#4B5563".toColorInt()
@@ -329,8 +334,9 @@ class IosKeyboardView(context: Context) : View(context) {
             }
         }
         bgPaint.color = colorBackground
+        keyShadowPaint.color = colorKeyShadow
         borderPaint.color = colorKeyBorder
-        borderPaint.strokeWidth = dp(0.6f)
+        borderPaint.strokeWidth = dp(0.5f)
         swipePaint.strokeWidth = dp(5f)
     }
 
@@ -552,6 +558,19 @@ class IosKeyboardView(context: Context) : View(context) {
                 }
             }
 
+            // Subtle iOS 1dp drop-shadow below each keycap
+            if (!isPressed) {
+                keyShadowRect.set(
+                    drawRect.left,
+                    drawRect.top + dp(1f),
+                    drawRect.right,
+                    drawRect.bottom + dp(1f)
+                )
+                keyShadowPaint.color = colorKeyShadow
+                keyShadowPaint.alpha = if (isTrackpadMode && spec.type != KeyType.SPACE) 90 else 255
+                canvas.drawRoundRect(keyShadowRect, radius, radius, keyShadowPaint)
+            }
+
             keyPaint.color = fillColor
             if (isTrackpadMode && spec.type != KeyType.SPACE) {
                 keyPaint.alpha = (keyPaint.alpha * 0.45f).roundToInt()
@@ -562,7 +581,7 @@ class IosKeyboardView(context: Context) : View(context) {
                 canvas.drawRoundRect(drawRect, radius, radius, borderPaint)
             }
 
-            // Draw key content (no heavy drop shadows)
+            // Draw key content
             val contentAlpha = if (spec.type == KeyType.SPACE) 255 else keyDimAlpha
             drawKeyContent(canvas, spec, drawRect, contentAlpha, isFlickHighlight = isFlickActive && activeKey === box)
         }
@@ -628,18 +647,18 @@ class IosKeyboardView(context: Context) : View(context) {
                     val y = cy - (smallTextPaint.descent() + smallTextPaint.ascent()) / 2f
                     canvas.drawText(context.getString(R.string.trackpad_hint), cx, y, smallTextPaint)
                 } else {
-                    spaceBadgePaint.color = colorSubtleText
-                    spaceBadgePaint.alpha = 190
-                    spaceBadgePaint.textSize = minOf(sp(10.5f), rect.height() * 0.34f)
-                    val rightX = rect.right - dp(9f)
-                    val bottomY = rect.bottom - dp(if (isLandscapeMode) 3.5f else 5.5f)
-                    canvas.drawText(spaceIndicator, rightX, bottomY, spaceBadgePaint)
+                    smallTextPaint.color = colorSubtleText
+                    smallTextPaint.alpha = 210
+                    smallTextPaint.textSize = minOf(sp(if (isLandscapeMode) 11f else 12f), rect.height() * 0.36f)
+                    val y = cy - (smallTextPaint.descent() + smallTextPaint.ascent()) / 2f
+                    canvas.drawText(spaceIndicator, cx, y, smallTextPaint)
                 }
             }
             KeyType.MODE_NUMBERS, KeyType.MODE_ALPHA, KeyType.MODE_SYMBOLS -> {
                 smallTextPaint.color = colorText
                 smallTextPaint.alpha = alphaValue
-                smallTextPaint.textSize = minOf(sp(14.5f * scale), rect.height() * 0.46f)
+                val scaleDown = if (spec.label.length >= 4) 0.88f else 1.0f
+                smallTextPaint.textSize = minOf(sp(14.5f * scale * scaleDown), rect.height() * 0.44f)
                 val y = cy - (smallTextPaint.descent() + smallTextPaint.ascent()) / 2f
                 canvas.drawText(spec.label, cx, y, smallTextPaint)
             }
@@ -684,10 +703,15 @@ class IosKeyboardView(context: Context) : View(context) {
         }
     }
 
+    private fun popupCellWidth(altCount: Int): Float {
+        val maxTotalW = (width - dp(8f)).coerceAtLeast(dp(120f))
+        return minOf(dp(38f), (maxTotalW - dp(8f)) / altCount.coerceAtLeast(1))
+    }
+
     private fun drawAlternativesPopup(canvas: Canvas, anchor: KeyBox) {
         val alts = anchor.spec.alternatives
         if (alts.isEmpty()) return
-        val cellW = dp(38f)
+        val cellW = popupCellWidth(alts.size)
         val cellH = minOf(dp(46f), (height * 0.36f).coerceAtLeast(dp(34f)))
         val totalW = cellW * alts.size + dp(8f)
         val left = (anchor.rect.centerX() - totalW / 2f).coerceIn(dp(4f), (width - totalW - dp(4f)).coerceAtLeast(dp(4f)))
@@ -708,7 +732,7 @@ class IosKeyboardView(context: Context) : View(context) {
             }
             textPaint.color = if (selected) "#FFFFFF".toColorInt() else colorText
             textPaint.alpha = 255
-            textPaint.textSize = sp(19f)
+            textPaint.textSize = minOf(sp(19f), cellW * 0.56f)
             val y = cRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f
             canvas.drawText(
                 if (shiftState != ShiftState.OFF) alts[i].uppercase() else alts[i],
@@ -770,7 +794,7 @@ class IosKeyboardView(context: Context) : View(context) {
                 val popupAnchor = altPopupKey
                 if (popupAnchor != null) {
                     val alts = popupAnchor.spec.alternatives
-                    val cellW = dp(38f)
+                    val cellW = popupCellWidth(alts.size)
                     val totalW = cellW * alts.size + dp(8f)
                     val left = (popupAnchor.rect.centerX() - totalW / 2f)
                         .coerceIn(dp(4f), (width - totalW - dp(4f)).coerceAtLeast(dp(4f)))
@@ -992,7 +1016,7 @@ class IosKeyboardView(context: Context) : View(context) {
             dismissPreview()
             return
         }
-        if (windowToken == null) return
+        if (!isAttachedToWindow || windowToken == null) return
         val label = overrideText ?: if (box.spec.code?.isLetter() == true && shiftState != ShiftState.OFF) {
             box.spec.label.uppercase()
         } else {

@@ -1,11 +1,11 @@
 # IOS Keyboard
 
-A privacy-first Android system keyboard (`InputMethodService`) combining a **Gboard-style customizable icon toolbar & quick-tools grid** with **iOS/iPadOS squircle key styling**, three clean persisted themes (**Hệ thống**, **Sáng**, **Tối**), 100% Vietnamese UI localization, **Voice Input**, an **OpenKey-modeled pure Kotlin Vietnamese Telex/VNI engine**, downward **Key Flicks**, landscape-only **Live Typing Preview**, and fast **Google Translate** handoff.
+A privacy-first Android system keyboard (`InputMethodService`) combining a **Gboard-style 3-row QWERTY layout, 7-key bottom row, customizable icon toolbar & quick-tools grid** with **authentic iOS key styling** (`1.dp` keycap drop-shadow, `#D1D3D9`/`#1C1C1E` decks), three clean persisted themes (**Hệ thống**, **Sáng**, **Tối**), 100% Vietnamese UI localization, **Voice Input**, an **OpenKey-modeled pure Kotlin Vietnamese Telex/VNI engine**, downward **Key Flicks**, landscape-only **Live Typing Preview**, and **ML Kit On-Device Live Translation**.
 
 ---
 
 ## 1. Project Overview
-**IOS Keyboard** (`com.laughing.ioskeyboard`, build namespace `com.example`) is an Android Input Method Editor built in Kotlin with a custom `Canvas` keyboard surface, a Gboard-inspired adaptive launcher icon, and a Jetpack Compose Material 3 companion app for setup, toolbar icon customization, appearance/typing preferences, Google Translate pairing, and privacy controls.
+**IOS Keyboard** (`com.laughing.ioskeyboard`, build namespace `com.example`) is an Android Input Method Editor built in Kotlin with a custom `Canvas` keyboard surface, a Gboard-inspired adaptive launcher icon, and a Jetpack Compose Material 3 companion app for setup, toolbar icon customization, appearance/typing preferences, ML Kit translation model management, and privacy controls.
 
 All user-facing UI across both the IME keyboard and the Companion Settings app is localized into natural Vietnamese.
 
@@ -20,8 +20,10 @@ All user-facing UI across both the IME keyboard and the Companion Settings app i
     - **Xóa icon**: Remove pinned icons back to the available list.
     - **Đổi vị trí**: Reorder active icons up/down (**Lên / Xuống**) or reset to the 4 default icons (**Đặt lại mặc định**).
     - All changes persist immediately in DataStore and update both the Compose live preview and active IME toolbar.
-- **Phone & Landscape Layout with iOS / iPadOS Visual Polish**:
-  - Preserves familiar phone **portrait** row positions, heights, `24.dp` top outer corners, `11.dp` squircle letter keys, `4.5.dp` / `8.dp` gaps, and crisp key contrast (`FIX-LANDSCAPE-UI-01` keeps portrait mode unchanged).
+- **Gboard Android Key Layout with Authentic iOS Visual Styling**:
+  - **3-Row QWERTY Default**: Dedicated top number row defaults to **OFF** (toggleable in Settings or Quick Tools), while `Q–P` show superscript digits `1–0` in the top-right corner and open **digit-first + accent** long-press popups.
+  - **Gboard 7-Key Bottom Row**: Arranged left-to-right as `?123` (`~1.3x`), `,`, `Emoji`, `Globe`, centered `Space` (`Tiếng Việt` / `English`), `.` (quick punctuation long-press `? ! , ' - : …`), and `Enter` / Action (`~1.4x`, iOS blue `#007AFF`/`#0A84FF` for explicit actions).
+  - **Authentic iOS Surface**: Light `#D1D3D9` / Dark `#1C1C1E` deck, `#FFFFFF` / `#3A3A3C` letter keys, `#AEB3BE` / `#2C2C2E` modifier keys, subtle `1.dp` keycap drop-shadow, and floating key popups—keeping portrait heights unchanged and landscape compact (`42–54%` viewport height).
   - **Responsive Landscape Keyboard Proportions (`FIX-LANDSCAPE-UI-01`)**: Disables Android's fullscreen extract takeover (`onEvaluateFullscreenMode() = false`) and adapts dynamically to landscape phone, foldable, and tablet dimensions:
     - Caps total keyboard + toolbar budget at `42–54%` of landscape viewport height while guaranteeing usable minimum key heights (`>= 26.5.dp` phone, `>= 34.dp` tablet), proportionally scaled corner radii (`minOf(pref, keyHeight * 0.24)`), and unobstructed `A–L` / `Z–M` alignment.
     - Centers key grids ergonomically (`<= 680.dp` on wide phones, `<= 760.dp` on tablets, `<= 440.dp` for `NUMERIC_PHONE`) to eliminate wide edge-to-edge "pancake" keys.
@@ -36,8 +38,8 @@ All user-facing UI across both the IME keyboard and the Companion Settings app i
   - **Bàn phím nổi**: Rounded movable card inside the IME window with drag handle bar and recenter control (no `SYSTEM_ALERT_WINDOW` permission required).
 - **OpenKey-Modeled Kotlin Vietnamese Telex/VNI Engine**:
   - Pure Kotlin phonotactic engine (`Onset + VowelCluster + Coda`) supporting `uơ`/`ươ` compound distinction (`huơ`, `thuở`, `quơ` vs. `thương`, `nước`, `người`, `rượu`), immediate and deferred coda modifiers (`toans` / `toasn` → `toán`, `tienge` + `s` → `tiếng`), modern/traditional tone placement (`hoà/hòa`), NFC normalization, repeated-key escapes, English collision guard (`dead`, `read`, `head`, `book`, `good`, `work`, `dark`), clean `finishComposingText()` underline removal, and atomic Backspace composing restoration.
-- **Fast Google Translate Handoff**:
-  - Compact `[⊞] -> Dịch` (or pinned Translate icon) bar + Companion **Google Dịch** settings let you choose default source/target languages and tap **`Mở Google Dịch`** to launch the Google Translate app (`com.google.android.apps.translate`) or `translate.google.com` directly—with **no `INTERNET` permission** or heavy offline model packs inside the keyboard.
+- **Inline On-Device ML Kit Live Translation**:
+  - Tapping **Dịch** opens an inline translation bar directly inside the keyboard (`Auto` / `Tiếng Việt` ⇄ `English` + 10 languages), translates on-device via `com.google.mlkit:translate` with automatic offline model download and ~400 ms typing debounce, syncs translated text live into the host app's `InputConnection`, and includes a **`Chèn`** button to finalize without leaving the current app.
 - **Zero-Telemetry Privacy**: No Firebase, no analytics, no ads, `android:allowBackup="false"`, zero `Log.*` / `println` calls in `app/src/main`, and automatic restriction of suggestions/math/spell-check/learning/clipboard on password fields.
 
 ## 3. Screenshots
@@ -56,7 +58,7 @@ All user-facing UI across both the IME keyboard and the Companion Settings app i
 - **Companion UI**: Jetpack Compose + Material Design 3 + Navigation Compose
 - **Local Persistence**: Room Database (`version = 2`, explicit `MIGRATION_1_2`) + DataStore Preferences
 - **Feedback & Speech**: Android `Vibrator` (`VibrationEffect`), `SoundPool`, `SpeechRecognizer`
-- **Translation Integration**: Native `Intent` handoff to Google Translate app / `https://translate.google.com` (`<queries>` package visibility)
+- **Translation Integration**: Google ML Kit On-Device Translation (`com.google.mlkit:translate:17.0.3`) with on-demand offline language model downloads and live `InputConnection` span syncing
 - **Testing**: JUnit 4, Robolectric, Kotlin Coroutines Test
 
 ## 5. Build & Verification Commands
@@ -81,7 +83,7 @@ Install `app/build/outputs/apk/debug/app-debug.apk` onto an Android 8.0+ device 
 - **Clipboard Access & Retention**: On Android 10+, background clipboard reads are restricted by the OS when the app lacks focus; IOS Keyboard captures copied text only when its IME window starts on a non-sensitive field. It does **not** claim universal OTP detection. Turning off **Lịch sử bảng nhớ tạm** in Settings immediately purges **all** stored clips, including pinned items.
 - **Voice Recognition**: Uses Android's `SpeechRecognizer` (`vi-VN` / `en-US`) when `RECORD_AUDIO` permission is granted and an on-device/system speech service is installed; otherwise offers buttons to grant permission in Companion Settings or switch to a system Voice IME.
 - **Swipe Typing Coverage & Confidence**: `GeometricSwipeDecoder` matches gestures against the bundled Vietnamese/English lexicon + locally learned words. Below confidence `0.72f`, text is never auto-committed; up to 3 top candidates appear in the suggestion bar for manual tap.
-- **Google Translate Handoff**: Choosing **Dịch** opens an inline text box and **`Mở Google Dịch`** button; it opens the installed Google Translate app or falls back to `https://translate.google.com` in the user's browser without adding network code or permissions inside the IME.
+- **On-Device ML Kit Live Translation**: Choosing **Dịch** opens an inline translation bar inside the IME (`~400 ms` debounce) with live target-field syncing and an explicit **`Chèn`** button. First-time use of an uncached language pair downloads the ~30 MB ML Kit offline model over `INTERNET`; once downloaded, translations work completely offline on-device.
 
 ## 8. Performance Benchmarks & Methodology
 - **JVM Engine Throughput Benchmark** (`VietnameseEngineAndSmartTest.jvm benchmark rapid typing and continuous backspace throughput`):
@@ -92,4 +94,5 @@ Install `app/build/outputs/apk/debug/app-debug.apk` onto an Android 8.0+ device 
 - See [PRIVACY.md](PRIVACY.md) and [AUDIT_REPORT.md](AUDIT_REPORT.md) for privacy details and the Acceptance Criteria Verification Matrix.
 - `android.permission.VIBRATE`: Optional haptic keypress feedback.
 - `android.permission.RECORD_AUDIO`: Requested dynamically when enabling/using **Nhập liệu bằng giọng nói** via Android `SpeechRecognizer`.
+- `android.permission.INTERNET`: Used solely to download ML Kit on-device translation language models on first use.
 - Licensed under the **MIT License** — see [LICENSE](LICENSE).

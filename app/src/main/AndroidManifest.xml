@@ -5,16 +5,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Used only when the user taps Microphone voice dictation -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-
-    <!-- Android 11+ package visibility for fast Google Translate app or browser handoff -->
-    <queries>
-        <package android:name="com.google.android.apps.translate" />
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <category android:name="android.intent.category.BROWSABLE" />
-            <data android:scheme="https" />
-        </intent>
-    </queries>
+    <!-- Used only to download ML Kit on-device translation language packs on first use -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".KeyboardApplication"
@@ -29,6 +21,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.IosKeyboard"
